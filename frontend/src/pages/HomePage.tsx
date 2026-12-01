@@ -987,7 +987,7 @@ export default function HomePage({ isEditing = false, contentData: propContentDa
               transition={{ duration: 0.4, type: 'spring' }}
               whileHover={{ scale: 1.05, y: -4 }}
               whileTap={{ scale: 0.95 }}
-              onClick={() => window.open('https://wa.me/919894451947', '_blank')}
+              onClick={() => window.open('https://wa.me/918144451947', '_blank')}
               className="fixed bottom-6 right-6 z-[90] flex items-center justify-center w-16 h-16 bg-silk text-ruby-red rounded-full shadow-[0_10px_40px_rgba(127,31,14,0.15)] hover:shadow-[0_16px_50px_rgba(127,31,14,0.25)] hover:bg-silk-light transition-all duration-300 cursor-pointer group"
               aria-label="Contact Us"
             >

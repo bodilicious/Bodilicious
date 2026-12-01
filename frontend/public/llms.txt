@@ -24,7 +24,7 @@ Niacinamide, Retinol, Vitamin C, Hyaluronic Acid, Salicylic Acid, Azelaic Acid, 
 - [About](https://bodilicious.in/about): Brand mission and philosophy — targeted, chemical-free skincare made in India.
 - [Brand Story](https://bodilicious.in/brand-story): Founding story.
 - [Blog](https://bodilicious.in/blogs): Educational articles on skincare and haircare ingredients and routines.
-- [Contact](https://bodilicious.in/contact): Email bodiliciousnaturalproducts@gmail.com, phone/WhatsApp +91 9894451947, Tamil Nadu, India.
+- [Contact](https://bodilicious.in/contact): Email bodiliciousnaturalproducts@gmail.com, phone/WhatsApp +91 8144451947, Tamil Nadu, India.
 
 ## Policies
 
@@ -38,4 +38,4 @@ Niacinamide, Retinol, Vitamin C, Hyaluronic Acid, Salicylic Acid, Azelaic Acid, 
 
 - Prices are in Indian Rupees (INR, ₹) unless a currency switcher is used on-site.
 - Individual product pages (https://bodilicious.in/product/{PID}) carry full name, ingredients, price, availability, and rating for each SKU — see /sitemap.xml for the current list.
-- For order status or support, direct users to WhatsApp (+91 9894451947) or the Contact page rather than guessing order details.
+- For order status or support, direct users to WhatsApp (+91 8144451947) or the Contact page rather than guessing order details.

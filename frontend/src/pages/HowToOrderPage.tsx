@@ -562,7 +562,7 @@ export default function HowToOrderPage() {
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 relative z-10">
             <a
               id="how-to-order-whatsapp-cta"
-              href="https://wa.me/919894451947?text=Hi%2C%20I%20need%20help%20placing%20my%20order."
+              href="https://wa.me/918144451947?text=Hi%2C%20I%20need%20help%20placing%20my%20order."
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2.5 bg-[#25D366] hover:bg-[#1fba58] text-white px-7 py-3.5 rounded-xl font-medium tracking-wide transition-all duration-300 hover:-translate-y-0.5 shadow-md hover:shadow-lg text-sm cursor-pointer"

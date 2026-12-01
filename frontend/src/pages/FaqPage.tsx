@@ -319,7 +319,7 @@ export default function FaqPage() {
                 </p>
                 <a
                   id="faq-whatsapp-cta"
-                  href="https://wa.me/919894451947?text=Hi%2C%20I%20have%20a%20question%20about%20my%20order."
+                  href="https://wa.me/918144451947?text=Hi%2C%20I%20have%20a%20question%20about%20my%20order."
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2.5 bg-[#25D366] hover:bg-[#1fba58] text-white px-7 py-3.5 rounded-xl font-medium text-sm tracking-wide transition-all duration-300 hover:-translate-y-0.5 shadow-[0_4px_16px_rgba(37,211,102,0.35)] hover:shadow-[0_8px_24px_rgba(37,211,102,0.45)] cursor-pointer"

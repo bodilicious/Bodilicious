@@ -724,7 +724,7 @@ export const sendTicketAcknowledgementEmail = async (ticket, userEmail, userName
 
       <p style="margin:18px 0 0; font-size:13px; color:#666666;">
         Need urgent help? You can also reach us on WhatsApp at
-        <a href="https://wa.me/919894451947" style="color:#8B0000;">+91 98944 51947</a>
+        <a href="https://wa.me/918144451947" style="color:#8B0000;">+91 81444 51947</a>
         or email us at
         <a href="mailto:bodiliciousnaturalproducts@gmail.com" style="color:#8B0000;">bodiliciousnaturalproducts@gmail.com</a>.
       </p>
@@ -799,7 +799,7 @@ export const sendTicketReplyEmail = async (ticket, replyText, userEmail, userNam
 
       <p style="font-size:12px; color:#aaaaaa; text-align:center; margin:0;">
         You're receiving this email because you raised a support ticket at Bodilicious.<br/>
-        <a href="https://wa.me/919894451947" style="color:#8B0000;">WhatsApp Us</a> &nbsp;|&nbsp;
+        <a href="https://wa.me/918144451947" style="color:#8B0000;">WhatsApp Us</a> &nbsp;|&nbsp;
         <a href="https://www.bodilicious.in" style="color:#8B0000;">Visit Our Store</a>
       </p>
     `;

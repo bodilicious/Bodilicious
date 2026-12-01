@@ -273,7 +273,7 @@ export default function ContactPage() {
                                 <div>
                                     <h3 className="text-lg font-serif text-dark-red mb-2">Call Us</h3>
                                     <a href="tel:8144451947" className="text-grey-beige hover:text-ruby-red transition-colors duration-300">
-                                        +91 9894451947
+                                        +91 8144451947
                                     </a>
                                 </div>
                             </div>
@@ -287,7 +287,7 @@ export default function ContactPage() {
                                     <h3 className="text-lg font-serif text-dark-red mb-2">WhatsApp Us</h3>
                                     <a
                                         id="contact-whatsapp-btn"
-                                        href="https://wa.me/919894451947?text=Hi%2C%20I%20have%20a%20question%20about%20my%20order."
+                                        href="https://wa.me/918144451947?text=Hi%2C%20I%20have%20a%20question%20about%20my%20order."
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="inline-flex items-center gap-2 bg-[#25D366] hover:bg-[#1fba58] text-white text-sm font-medium px-4 py-2 rounded-lg transition-all duration-300 hover:-translate-y-0.5 mt-1"

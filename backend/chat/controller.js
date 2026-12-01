@@ -108,7 +108,7 @@ const buildFaqAnswers = (s = {}) => {
       + ".";
   }
 
-  const contact = `You can reach support at ${s.supportEmail || "bodiliciousnaturalproducts@gmail.com"} or via WhatsApp at +91 9894451947`;
+  const contact = `You can reach support at ${s.supportEmail || "bodiliciousnaturalproducts@gmail.com"} or via WhatsApp at +91 8144451947`;
   return {
     shipping,
     delivery: "Delivery usually takes 3–5 business days within India, and 7–21 business days internationally.",

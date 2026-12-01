@@ -6,7 +6,7 @@ const storeSettingsSchema = new mongoose.Schema(
     // 1. General Info
     storeName: { type: String, default: "Bodilicious" },
     supportEmail: { type: String, default: "bodiliciousnaturalproducts@gmail.com" },
-    supportPhone: { type: String, default: "+91 9894451947" },
+    supportPhone: { type: String, default: "+91 8144451947" },
     storeAddress: { type: String, default: "" },
     currency: { type: String, default: "INR" },
     usdExchangeRate: { type: Number, default: 83.5 },
