@@ -213,6 +213,18 @@ export default function PaymentPage() {
             .filter(Boolean) as { productId: string; quantity: number; variant: any }[];
     }, [validCartItems, products]);
 
+    const buildItemsPayloadRef = useRef(buildItemsPayload);
+    buildItemsPayloadRef.current = buildItemsPayload;
+    const cartQuoteKey = validCartItems
+        .map((item: CartItem) => {
+            const anyP = item.product as any;
+            const resolvedId = anyP?._id
+                ? String(anyP._id)
+                : (products.find((x: any) => x.pid === item.product.pid) as any)?._id;
+            return `${resolvedId || ''}:${item.product.pid}:${item.variant || ''}:${item.quantity}`;
+        })
+        .join('|');
+
     // ── Redirect if no shipping details ──────────────────────────────────────
     useEffect(() => {
         window.scrollTo(0, 0);
@@ -242,8 +254,8 @@ export default function PaymentPage() {
             if (isFetching || isLockedRef.current) return;
             isFetching = true;
             try {
-                // Use buildItemsPayload to properly resolve product IDs using the products list
-                const itemsForQuote = buildItemsPayload();
+                // Use buildItemsPayloadRef so quote metadata refreshes don't re-run the effect
+                const itemsForQuote = buildItemsPayloadRef.current();
                 const data = await fetchShippingQuote(itemsForQuote, shippingDetails, appliedCoupon || undefined);
                 
                 if (isMounted) {
@@ -325,8 +337,10 @@ export default function PaymentPage() {
         };
         
     // isLocked intentionally excluded — use isLockedRef inside instead.
+    // cartQuoteKey tracks identity/variant/quantity only so metadata price syncs
+    // from fetchShippingQuote do not re-trigger the quote effect or rebind listeners.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [shippingDetails, navigate, cartLoading, validCartItems.length, fetchShippingQuote, buildItemsPayload, userCurrency, appliedCoupon]);
+    }, [shippingDetails, navigate, cartLoading, cartQuoteKey, fetchShippingQuote, userCurrency, appliedCoupon]);
 
     // ── Pre-load Razorpay on mount ────────────────────────────────────────────
     useEffect(() => {

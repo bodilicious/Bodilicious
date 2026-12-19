@@ -566,6 +566,21 @@ export const getOrderQuote = async (req, res) => {
         const quoteId = Buffer.from(JSON.stringify({ payload: quotePayload, signature })).toString('base64');
         const deliveryEstimate = isIndia ? "3-5 business days" : "7-21 business days";
 
+        // Per-item live catalog fields so cart UI (including guest localStorage
+        // carts) stays aligned with current DB prices after admin edits.
+        const itemPrices = {};
+        for (const item of mergedItems) {
+            const p = resolveProduct(item, productMapById, productMapByPid);
+            if (p?.pid) {
+                itemPrices[p.pid] = {
+                    price: p.price,
+                    original_price: p.original_price ?? null,
+                    stock: p.stock,
+                    name: p.name,
+                };
+            }
+        }
+
         return res.status(200).json({
             success: true,
             data: {
@@ -586,7 +601,8 @@ export const getOrderQuote = async (req, res) => {
                 isFreeShippingCouponApplied: pricing.isFreeShippingCouponApplied,
                 currency: checkoutCurrency,
                 isFallback,               // frontend shows toast if true
-                requestedCurrency
+                requestedCurrency,
+                itemPrices
             }
         });
     } catch (err) {

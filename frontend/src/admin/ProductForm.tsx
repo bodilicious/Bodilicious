@@ -122,9 +122,13 @@ function CountedField({ form, label, field, limit, hint, placeholder, multiline 
   );
 }
 
-function InputField({ form, label, field, type = 'text', required = false, readOnly = false, min }: {
+/**
+ * Input field helper. Blurs number inputs on wheel so scrolling the long
+ * product form never silently increments/decrements prices or stock.
+ */
+function InputField({ form, label, field, type = 'text', required = false, readOnly = false, min, step }: {
   form: FormBinding; label: string; field: string; type?: string;
-  required?: boolean; readOnly?: boolean; min?: string;
+  required?: boolean; readOnly?: boolean; min?: string; step?: string;
 }) {
   return (
     <div className="mb-4">
@@ -134,9 +138,11 @@ function InputField({ form, label, field, type = 'text', required = false, readO
       <input
         type={type}
         min={min}
+        step={type === 'number' ? (step ?? 'any') : undefined}
         className={`w-full p-3 bg-gray-50 border-none rounded-xl outline-none focus:ring-2 ring-dark-red/20 transition-all ${readOnly ? 'opacity-60 cursor-not-allowed' : ''}`}
         value={form.data[field] ?? ''}
         readOnly={readOnly}
+        onWheel={type === 'number' ? (e) => e.currentTarget.blur() : undefined}
         onChange={e => form.set(prev => ({ ...prev, [field]: e.target.value }))}
         onBlur={field === 'name' ? form.onNameBlur : undefined}
       />
@@ -401,7 +407,7 @@ const ProductForm: React.FC = () => {
     const payload = { ...formData } as any;
     
     // Parse number fields so decimals and empty inputs work during typing
-    const numberFields = ['price', 'price_inr', 'stock', 'lowStockThreshold', 'product_weight_ml', 'product_weight_g'];
+    const numberFields = ['price', 'stock', 'lowStockThreshold', 'product_weight_ml', 'product_weight_g'];
     for (const f of numberFields) {
       if (payload[f] !== undefined && payload[f] !== '') {
         payload[f] = Number(payload[f]);
@@ -409,6 +415,9 @@ const ProductForm: React.FC = () => {
         payload[f] = 0;
       }
     }
+    // Keep legacy price_inr aligned with the canonical INR selling price so
+    // downstream readers (e.g. chat) can never drift behind.
+    payload.price_inr = payload.price;
 
     // Optional original_price / MRP: if blank or 0, send null to clear it (or keep it unset) rather than saving 0
     if (payload.original_price !== undefined && payload.original_price !== '' && Number(payload.original_price) > 0) {
@@ -459,7 +468,7 @@ const ProductForm: React.FC = () => {
         toast.success(isEditMode ? 'Product updated' : 'Product created');
         navigate('/admin/products');
       } else {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         setErrors([err.message ?? 'Save failed']);
         window.scrollTo(0, 0);
       }
@@ -879,9 +888,8 @@ const ProductForm: React.FC = () => {
         <section className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
           <h2 className="text-lg font-bold text-gray-800 mb-4 border-b pb-2">7. Pricing & Stock</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            <InputField form={form} label="Selling Price" field="price" type="number" min="0" required />
-            <InputField form={form} label="Original / Crossed-out Price (MRP)" field="original_price" type="number" min="0" />
-            <InputField form={form} label="Price (INR)" field="price_inr" type="number" min="0" />
+            <InputField form={form} label="Selling Price (₹ INR)" field="price" type="number" min="0" required />
+            <InputField form={form} label="Original / Crossed-out Price (MRP ₹)" field="original_price" type="number" min="0" />
             {form.data.original_price && Number(form.data.original_price) > Number(form.data.price) && (() => {
               const diff = Number(form.data.original_price) - Number(form.data.price);
               const pct = Math.round((diff / Number(form.data.original_price)) * 100);
@@ -898,10 +906,10 @@ const ProductForm: React.FC = () => {
               );
             })()}
             <div>
-              <InputField form={form} label="Stock" field="stock" type="number" min="0" />
+              <InputField form={form} label="Stock" field="stock" type="number" min="0" step="1" />
 
             </div>
-            <InputField form={form} label="Low Stock Threshold" field="lowStockThreshold" type="number" min="0" />
+            <InputField form={form} label="Low Stock Threshold" field="lowStockThreshold" type="number" min="0" step="1" />
             <div className="mb-4">
               <label className="block text-sm font-bold text-gray-700 mb-2">Availability</label>
               <Select

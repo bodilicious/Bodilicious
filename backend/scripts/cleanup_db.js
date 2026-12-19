@@ -101,6 +101,7 @@ async function cleanup() {
                 usage: sp.usage,
                 price: sp.price_inr || sp.price,
                 price_inr: sp.price_inr || sp.price,
+                original_price: sp.original_price && sp.original_price > (sp.price_inr || sp.price) ? sp.original_price : null,
                 stock: sp.stock !== undefined ? sp.stock : (sp.availability === "In Stock" ? 100 : 0),
                 isActive: true,
             };

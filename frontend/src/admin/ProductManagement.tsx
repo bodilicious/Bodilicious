@@ -367,6 +367,7 @@ const ProductManagement: React.FC = () => {
                         min="0"
                         className="w-16 p-1 text-sm border border-dark-red rounded outline-none focus:ring-1 focus:ring-dark-red"
                         value={editingStockValue}
+                        onWheel={(e) => e.currentTarget.blur()}
                         onChange={(e) => setEditingStockValue(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') saveStock(product);

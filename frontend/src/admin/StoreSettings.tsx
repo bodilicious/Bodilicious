@@ -65,6 +65,7 @@ function Input({ value, onChange, type = 'text', placeholder = '', className = '
     <input
       type={type}
       value={value ?? ''}
+      onWheel={type === 'number' ? (e) => e.currentTarget.blur() : undefined}
       onChange={e => onChange(type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
       placeholder={placeholder}
       className={`w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-dark-red/20 focus:border-dark-red bg-white transition-shadow ${className}`}

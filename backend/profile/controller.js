@@ -13,7 +13,7 @@ export const getProfile = async (req, res) => {
   try {
     // Slim projections: only send what the frontend actually uses.
     // cartHistory and productViewCounts are analytics-only and never read by the client.
-    const productCardFields = 'pid name price images rating ratingCount stock category brand variants';
+    const productCardFields = 'pid name price original_price images rating ratingCount stock category brand variants';
 
     const user = await UserProfile.findById(req.user._id, {
       // Exclude heavy analytics arrays that the frontend never reads
@@ -401,7 +401,7 @@ export const syncCart = async (req, res) => {
       await UserProfile.bulkWrite(bulkOps).catch(err => console.error("Failed to bulk write cartHistory:", err));
     }
 
-    const productCardFields = 'pid name price images rating ratingCount stock category brand variants';
+    const productCardFields = 'pid name price original_price images rating ratingCount stock category brand variants';
     const userWithPopulatedCart = await UserProfile.findById(user._id)
       .populate('cart.product', productCardFields)
       .lean();
@@ -455,7 +455,7 @@ export const getMyOrders = async (req, res) => {
 */
 export const getRecentlyBought = async (req, res) => {
   try {
-    const productCardFields = 'pid name price images rating ratingCount stock category brand variants';
+    const productCardFields = 'pid name price original_price images rating ratingCount stock category brand variants';
     const user = await UserProfile.findById(req.user._id)
       .populate('recentlyBought', productCardFields)
       .lean();

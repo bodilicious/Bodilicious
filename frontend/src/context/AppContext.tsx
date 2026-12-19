@@ -492,6 +492,40 @@ const fetchUserProfileAndSync = useCallback(async () => {
   }
 }, [getAuthHeaders]);
 
+  const refreshCartFromCatalog = useCallback((
+    freshByPid: Map<string, { price: number; original_price?: number | null; stock: number; name: string }>
+  ) => {
+    if (freshByPid.size === 0) return;
+    setCartItems(prev => {
+      let changed = false;
+      const next = prev.map(item => {
+        const latest = item.product?.pid ? freshByPid.get(item.product.pid) : undefined;
+        if (!latest) return item;
+        const normalizedOriginal = latest.original_price && latest.original_price > 0 ? latest.original_price : undefined;
+        if (
+          item.product.price === latest.price &&
+          item.product.original_price === normalizedOriginal &&
+          item.product.stock === latest.stock &&
+          item.product.name === latest.name
+        ) {
+          return item;
+        }
+        changed = true;
+        return {
+          ...item,
+          product: {
+            ...item.product,
+            price: latest.price,
+            original_price: normalizedOriginal,
+            stock: latest.stock,
+            name: latest.name,
+          },
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
   const fetchShippingQuote = useCallback(async (items: any[], shippingDetails: any, couponCode?: string) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000); // 12s timeout
@@ -522,6 +556,10 @@ const fetchUserProfileAndSync = useCallback(async () => {
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
 
+      if (data.data?.itemPrices && typeof data.data.itemPrices === 'object') {
+        refreshCartFromCatalog(new Map(Object.entries(data.data.itemPrices)));
+      }
+
       // Notify the user if their selected display currency isn't supported at checkout
       if (data.data?.isFallback && data.data?.requestedCurrency) {
         const { toast } = await import('react-hot-toast');
@@ -538,7 +576,7 @@ const fetchUserProfileAndSync = useCallback(async () => {
     } finally {
       clearTimeout(timer);
     }
-  }, [getAuthHeaders, userCurrency]);
+  }, [getAuthHeaders, userCurrency, refreshCartFromCatalog]);
 
 
   /* =============================
@@ -792,8 +830,15 @@ const triggerPasswordReset = async (email: string) => {
       const res = await fetch(url);
       const json = await res.json();
       if (reqId !== productsReqRef.current) return;
-      setProducts(json?.data ?? []);
+      const freshList: Product[] = json?.data ?? [];
+      setProducts(freshList);
       setTotalProducts(json?.total ?? 0);
+
+      // Refresh cached cart product prices/stock/MRP from live catalog so
+      // localStorage guest carts don't stay stuck on pre-edit prices.
+      if (freshList.length > 0) {
+        refreshCartFromCatalog(new Map(freshList.map(p => [p.pid, p])));
+      }
     } catch (err) {
       if (reqId !== productsReqRef.current) return;
       console.error(err);
@@ -801,7 +846,7 @@ const triggerPasswordReset = async (email: string) => {
     } finally {
       if (reqId === productsReqRef.current) setIsLoading(false);
     }
-  }, []);
+  }, [refreshCartFromCatalog]);
 
   const fetchFilters = useCallback(async () => {
     // Guard via ref (not state) so this useCallback has stable [] deps.

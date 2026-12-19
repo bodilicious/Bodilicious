@@ -41,6 +41,16 @@ export default function CartPage() {
     () => cartItems.filter(item => item && item.product),
     [cartItems]
   );
+  // Key only on identity/variant/quantity so refreshing price/stock/name metadata
+  // from the quote response updates the UI without triggering a second quote call.
+  const cartQuoteKey = useMemo(
+    () => validCartItems
+      .map((item: any) => `${item.product?._id || item.product?.pid || item.product}:${item.variant || ''}:${item.quantity}`)
+      .join('|'),
+    [validCartItems]
+  );
+  const validCartItemsRef = useRef(validCartItems);
+  validCartItemsRef.current = validCartItems;
 
   // 2. Call all hooks BEFORE any conditional returns (Rules of Hooks)
   // ── Currency note ──────────────────────────────────────────────────────────
@@ -81,7 +91,7 @@ export default function CartPage() {
   const skipNextQuoteRef = useRef(false);
 
   useEffect(() => {
-    if (validCartItems.length === 0) return;
+    if (!cartQuoteKey) return;
     if (skipNextQuoteRef.current) {
       skipNextQuoteRef.current = false;
       return;
@@ -89,7 +99,7 @@ export default function CartPage() {
     let isMounted = true;
     
     // Prepare lightweight items list to send to the API (avoid sending full product objects)
-    const itemsForQuote = validCartItems.map((item: any) => ({
+    const itemsForQuote = validCartItemsRef.current.map((item: any) => ({
       productId: item.product?._id || item.product,
       pid: item.product?.pid,
       quantity: item.quantity,
@@ -147,10 +157,10 @@ export default function CartPage() {
     return () => { isMounted = false; };
   // storeSettings intentionally excluded — use storeSettingsRef inside to avoid
   // a double quote fetch when settings load from the server after initial render.
-  // previewCountry IS a dependency (it drives the request) and is a plain string,
-  // so it only re-triggers when the detected country actually changes.
+  // cartQuoteKey tracks identity/variant/quantity only so metadata price syncs
+  // from fetchShippingQuote do not re-trigger the effect.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [validCartItems, previewCountry, fetchShippingQuote, appliedCoupon]);
+  }, [cartQuoteKey, previewCountry, fetchShippingQuote, appliedCoupon]);
 
   const handleApplyCoupon = async () => {
     if (!couponInput.trim()) return;
@@ -264,11 +274,11 @@ export default function CartPage() {
                   </div>
 
                   <p className="font-sans text-grey-beige text-xs mt-1 mb-4 tabular-nums">
-                    {Boolean(item.product.original_price && item.product.original_price > item.product.price) && (
+                    {item.product.original_price && item.product.original_price > item.product.price ? (
                       <span className="line-through text-stone-500 mr-1">
                         {formatPrice(item.product.original_price)}
                       </span>
-                    )}
+                    ) : null}
                     {formatPrice(item.product.price)} each
                   </p>
 

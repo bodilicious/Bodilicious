@@ -15,6 +15,7 @@ import whatsappRoutes from "./whatsapp/routes.js";
 import { adminRouter as blogAdminRoutes, categoryRouter as blogCategoryRoutes, publicRouter as blogPublicRoutes } from "./blog/routes.js";
 import { publicOffers } from "./coupons/controller.js";
 import { cacheResponse, clearResponseCache } from "./utils/responseCache.js";
+import { clearChatProductsCache } from "./chat/controller.js";
 
 const router = Router();
 
@@ -24,7 +25,12 @@ const router = Router();
 const CACHE_AFFECTING_WRITES = /^\/(admin|settings|products|blogs|orders|payment\/(verify|razorpay))/;
 router.use((req, res, next) => {
   if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS" && CACHE_AFFECTING_WRITES.test(req.path)) {
-    res.on("finish", () => { if (res.statusCode < 400) clearResponseCache(); });
+    res.on("finish", () => {
+      if (res.statusCode < 400) {
+        clearResponseCache();
+        clearChatProductsCache();
+      }
+    });
   }
   next();
 });

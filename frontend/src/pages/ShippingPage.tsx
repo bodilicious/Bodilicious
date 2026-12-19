@@ -170,6 +170,14 @@ export default function ShippingPage() {
         () => cartItems.filter(i => i && i.product),
         [cartItems]
     );
+    const cartQuoteKey = useMemo(
+        () => validCartItems
+            .map((item: any) => `${item.product?._id || item.product?.pid || item.product}:${item.variant || ''}:${item.quantity}`)
+            .join('|'),
+        [validCartItems]
+    );
+    const validCartItemsRef = useRef(validCartItems);
+    validCartItemsRef.current = validCartItems;
 
     // Dynamic Quote State
     const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -195,12 +203,12 @@ export default function ShippingPage() {
     });
 
     useEffect(() => {
-        if (validCartItems.length === 0) return;
+        if (!cartQuoteKey) return;
         let isMounted = true;
         setQuoteError(null);
 
         // Prepare lightweight items list to send to the API (avoid sending full product objects)
-        const itemsForQuote = validCartItems.map((item: any) => ({
+        const itemsForQuote = validCartItemsRef.current.map((item: any) => ({
             productId: item.product?._id || item.product,
             pid: item.product?.pid,
             quantity: item.quantity,
@@ -244,9 +252,9 @@ export default function ShippingPage() {
             isMounted = false;
         };
     // storeSettings deliberately omitted — changes there don't need to re-fetch the quote.
-    // fetchShippingQuote is a stable useCallback from AppContext so safe to include.
+    // cartQuoteKey avoids re-fetching when metadata (price/MRP/stock) syncs on cartItems.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [validCartItems, form.country, fetchShippingQuote, appliedCoupon]);
+    }, [cartQuoteKey, form.country, fetchShippingQuote, appliedCoupon]);
 
     const handleApplyCoupon = async () => {
         if (!couponInput.trim()) return;

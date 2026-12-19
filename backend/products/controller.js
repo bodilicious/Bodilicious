@@ -7,6 +7,8 @@ import { buildTopicPatterns } from "../utils/topicMatch.js";
 import { pingIndexNow } from "../utils/indexNow.js";
 import { triggerFrontendDeploy } from "../utils/deployHook.js";
 import { isPublishedReview, recalculateRatings } from "./reviewModeration.js";
+import { clearResponseCache } from "../utils/responseCache.js";
+import { clearChatProductsCache } from "../chat/controller.js";
 
 /**
  * CREATE PRODUCT
@@ -15,13 +17,19 @@ import { isPublishedReview, recalculateRatings } from "./reviewModeration.js";
  */
 export const createProduct = async (req, res) => {
   try {
+    const body = { ...req.body };
+    if (body.price !== undefined) body.price_inr = body.price;
+    else if (body.price_inr !== undefined) body.price = body.price_inr;
+
     const product = await Product.create({
-      ...req.body,
+      ...body,
       isActive: true, // force default, don’t trust client
     });
 
     pingIndexNow([`https://bodilicious.in/product/${product.pid}`]);
     triggerFrontendDeploy();
+    clearResponseCache();
+    clearChatProductsCache();
 
     res.status(201).json({
       success: true,
@@ -165,9 +173,9 @@ export const getAllProducts = async (req, res) => {
 
     const skip = (numPage - 1) * numLimit;
 
-    // Browsers reuse the list for a minute and revalidate in the background after
-    // that. (This was a Vercel-only header, which does nothing on Render.)
-    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    // Force browser/CDN revalidation so admin price/stock edits show up right
+    // away, while the server's in-memory cacheResponse absorbs repeat traffic.
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
 
     // Use space-separated strings for projection to guarantee Mongoose strictly excludes other fields.
     // Using $slice in the projection object causes MongoDB to return the entire document (including heavy descriptions and reviews).
@@ -310,8 +318,8 @@ export const getProductFilters = async (req, res) => {
  */
 export const getProductByPid = async (req, res) => {
   try {
-    // Short: the page shows live stock.
-    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    // Force browser/CDN revalidation so admin price/stock edits show up right away.
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
 
     const isSlim = req.query.slim === 'true';
 
@@ -422,6 +430,9 @@ export const updateProductByPid = async (req, res) => {
         product_weight_g, product_weight_ml,
       }).filter(([, v]) => v !== undefined)
     );
+    if (allowedUpdate.price !== undefined) {
+      allowedUpdate.price_inr = allowedUpdate.price;
+    }
 
     const existing = await Product.findOne({ pid: req.params.pid, isActive: true }).select("price original_price").lean();
     if (!existing) {
@@ -458,6 +469,8 @@ export const updateProductByPid = async (req, res) => {
 
     pingIndexNow([`https://bodilicious.in/product/${product.pid}`]);
     triggerFrontendDeploy();
+    clearResponseCache();
+    clearChatProductsCache();
 
     res.json({
       success: true,
@@ -491,6 +504,8 @@ export const deleteProductByPid = async (req, res) => {
     }
 
     triggerFrontendDeploy();
+    clearResponseCache();
+    clearChatProductsCache();
 
     res.json({
       success: true,

@@ -17,6 +17,13 @@ import { parseRangeStart, parseRangeEnd } from "../utils/dateRange.js";
 import { releaseCouponUsage } from "../coupons/controller.js";
 import { calculateInclusiveTax } from "../utils/pricing.js";
 import { clearAuthCache } from "../middleware/auth.js";
+import { clearResponseCache } from "../utils/responseCache.js";
+import { clearChatProductsCache } from "../chat/controller.js";
+
+const invalidateProductCaches = () => {
+  clearResponseCache();
+  clearChatProductsCache();
+};
 
 // Use the shared singleton; fall back to a no-op object if Redis is unavailable.
 // All methods return Promises because every call site uses await.
@@ -423,6 +430,41 @@ const pickProductFields = (body, extra = []) => Object.fromEntries(
 );
 
 /**
+ * Coerce and validate admin price fields so string inputs, blanks, or legacy
+ * price_inr updates stay numeric, finite, non-negative, and synced.
+ */
+const normalizeAdminPriceFields = (fields) => {
+  if (fields.price !== undefined) {
+    const p = Number(fields.price);
+    if (fields.price === "" || fields.price === null || !Number.isFinite(p) || p < 0) {
+      return "Price must be a valid non-negative number";
+    }
+    fields.price = p;
+    fields.price_inr = p;
+  } else if (fields.price_inr !== undefined) {
+    const p = Number(fields.price_inr);
+    if (fields.price_inr === "" || fields.price_inr === null || !Number.isFinite(p) || p < 0) {
+      return "Price (INR) must be a valid non-negative number";
+    }
+    fields.price_inr = p;
+    fields.price = p;
+  }
+
+  if (fields.original_price !== undefined) {
+    if (fields.original_price === "" || fields.original_price === null || Number(fields.original_price) === 0) {
+      fields.original_price = null;
+    } else {
+      const orig = Number(fields.original_price);
+      if (!Number.isFinite(orig) || orig < 0) {
+        return "Original price (MRP) must be a valid non-negative number";
+      }
+      fields.original_price = orig;
+    }
+  }
+  return null;
+};
+
+/**
  * POST /api/v1/admin/products
  */
 export const createProductAdmin = async (req, res) => {
@@ -430,6 +472,11 @@ export const createProductAdmin = async (req, res) => {
     // pid is create-only — it was missing here, so every new product failed with
     // "pid is required" no matter what the form sent.
     const allowedFields = pickProductFields(req.body, ["pid"]);
+
+    const priceError = normalizeAdminPriceFields(allowedFields);
+    if (priceError) {
+      return res.status(400).json({ success: false, message: priceError });
+    }
 
     if (allowedFields.original_price != null && allowedFields.original_price > 0) {
       if (allowedFields.price != null && allowedFields.original_price <= allowedFields.price) {
@@ -442,6 +489,7 @@ export const createProductAdmin = async (req, res) => {
 
     const product = new Product(allowedFields);
     await product.save();
+    invalidateProductCaches();
     res.status(201).json({ success: true, data: product });
   } catch (err) {
     console.error("Admin CreateProduct Error:", err);
@@ -461,7 +509,12 @@ export const updateProductAdmin = async (req, res) => {
     // Allowlist editable fields — never let the client overwrite sensitive computed/control fields
     const allowedFields = pickProductFields(req.body);
 
-    // Needed to record stock changes below; also the 404 check and price validation.
+    const priceError = normalizeAdminPriceFields(allowedFields);
+    if (priceError) {
+      return res.status(400).json({ success: false, message: priceError });
+    }
+
+    // Needed to record stock/price changes below; also the 404 check and price validation.
     const before = await Product.findById(req.params.id).select("stock price original_price").lean();
     if (!before) return res.status(404).json({ success: false, message: "Product not found" });
 
@@ -508,6 +561,28 @@ export const updateProductAdmin = async (req, res) => {
       }).catch(err => console.error("Stock edit audit failed:", err.message));
     }
 
+    if (
+      (allowedFields.price !== undefined && Number(before.price) !== Number(product.price)) ||
+      (allowedFields.original_price !== undefined && (before.original_price ?? null) !== (product.original_price ?? null))
+    ) {
+      await logAuditEvent({
+        event_type: "PRICE_MANUAL_EDIT",
+        user_id: req.user._id,
+        severity: "INFO",
+        source_system: "backend-api",
+        correlation_id: product._id.toString(),
+        network: { ip_address: req.ip },
+        metadata: {
+          targetType: "product",
+          targetId: product._id.toString(),
+          before: { price: before.price, original_price: before.original_price ?? null },
+          after: { price: product.price, original_price: product.original_price ?? null },
+          reason: "manual_edit"
+        }
+      }).catch(err => console.error("Price edit audit failed:", err.message));
+    }
+
+    invalidateProductCaches();
     res.json({ success: true, data: product });
   } catch (err) {
     console.error("Admin UpdateProduct Error:", err);
@@ -528,6 +603,7 @@ export const toggleProductStatus = async (req, res) => {
       { new: true }
     );
     if (!product) return res.status(404).json({ success: false, message: "Product not found" });
+    invalidateProductCaches();
     res.json({ success: true, data: product });
   } catch (err) {
     console.error("Admin ToggleStatus Error:", err);
@@ -568,6 +644,7 @@ export const bulkUpdateProductStatus = async (req, res) => {
       { $set: { isActive } }
     );
 
+    invalidateProductCaches();
     res.json({ success: true, message: `Updated ${ids.length} products` });
   } catch (err) {
     console.error("Admin BulkUpdate Error:", err);
