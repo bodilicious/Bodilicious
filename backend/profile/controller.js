@@ -13,7 +13,7 @@ export const getProfile = async (req, res) => {
   try {
     // Slim projections: only send what the frontend actually uses.
     // cartHistory and productViewCounts are analytics-only and never read by the client.
-    const productCardFields = 'pid name price original_price images rating ratingCount stock category brand variants';
+    const productCardFields = 'pid name price original_price images rating ratingCount stock category brand variants variantLabel variantOptions';
 
     const user = await UserProfile.findById(req.user._id, {
       // Exclude heavy analytics arrays that the frontend never reads
@@ -213,7 +213,7 @@ export const syncCart = async (req, res) => {
     const validIds = [...new Set(cartItems
       .map(i => i?.productId?.toString())
       .filter(id => id && mongoose.isValidObjectId(id)))];
-    const products = await Product.find({ _id: { $in: validIds } }).select("name variants");
+    const products = await Product.find({ _id: { $in: validIds } }).select("name variants variantOptions");
     const productMap = new Map(products.map(p => [p._id.toString(), p]));
 
     const merged = new Map();
@@ -237,7 +237,8 @@ export const syncCart = async (req, res) => {
       const oldQty = oldCartMap.get(key) || 0;
       if (item.quantity > oldQty) {
         const product = productMap.get(item.productId);
-        if (product && product.variants && product.variants.length > 0 && !item.variant) {
+        const hasVariants = (product?.variantOptions?.length > 0) || (product?.variants?.length > 0);
+        if (product && hasVariants && !item.variant) {
           return res.status(400).json({ message: `Variant selection required for ${product.name}` });
         }
       }
@@ -401,7 +402,7 @@ export const syncCart = async (req, res) => {
       await UserProfile.bulkWrite(bulkOps).catch(err => console.error("Failed to bulk write cartHistory:", err));
     }
 
-    const productCardFields = 'pid name price original_price images rating ratingCount stock category brand variants';
+    const productCardFields = 'pid name price original_price images rating ratingCount stock category brand variants variantLabel variantOptions';
     const userWithPopulatedCart = await UserProfile.findById(user._id)
       .populate('cart.product', productCardFields)
       .lean();
@@ -455,7 +456,7 @@ export const getMyOrders = async (req, res) => {
 */
 export const getRecentlyBought = async (req, res) => {
   try {
-    const productCardFields = 'pid name price original_price images rating ratingCount stock category brand variants';
+    const productCardFields = 'pid name price original_price images rating ratingCount stock category brand variants variantLabel variantOptions';
     const user = await UserProfile.findById(req.user._id)
       .populate('recentlyBought', productCardFields)
       .lean();

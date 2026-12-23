@@ -19,6 +19,13 @@ import { calculateInclusiveTax } from "../utils/pricing.js";
 import { clearAuthCache } from "../middleware/auth.js";
 import { clearResponseCache } from "../utils/responseCache.js";
 import { clearChatProductsCache } from "../chat/controller.js";
+import {
+  normalizeVariantFields,
+  getEffectiveUnitPrice,
+  getEffectiveVariantStock,
+  deductOrderItemsStock,
+  restoreOrderItemsStock,
+} from "../utils/productVariants.js";
 
 const invalidateProductCaches = () => {
   clearResponseCache();
@@ -420,7 +427,7 @@ const PRODUCT_EDITABLE_FIELDS = [
   "brand", "ingredients", "benefits", "concerns_targeted", "how_to_use", "tips", "warnings",
   "usage", "skin_type_suitable", "skin_type_not_suitable", "hair_type_suitable",
   "product_weight_g", "product_weight_ml", "availability", "is_active_based",
-  "slug", "isActive", "seo_keywords", "variants",
+  "slug", "isActive", "seo_keywords", "variants", "variantLabel", "variantOptions",
   "seo_title", "seo_description", "seo_h1", "seo_h2", "seo_image_alt", "faqs",
 ];
 const pickProductFields = (body, extra = []) => Object.fromEntries(
@@ -478,6 +485,11 @@ export const createProductAdmin = async (req, res) => {
       return res.status(400).json({ success: false, message: priceError });
     }
 
+    const variantError = normalizeVariantFields(allowedFields);
+    if (variantError) {
+      return res.status(400).json({ success: false, message: variantError });
+    }
+
     if (allowedFields.original_price != null && allowedFields.original_price > 0) {
       if (allowedFields.price != null && allowedFields.original_price <= allowedFields.price) {
         return res.status(400).json({
@@ -512,6 +524,11 @@ export const updateProductAdmin = async (req, res) => {
     const priceError = normalizeAdminPriceFields(allowedFields);
     if (priceError) {
       return res.status(400).json({ success: false, message: priceError });
+    }
+
+    const variantError = normalizeVariantFields(allowedFields);
+    if (variantError) {
+      return res.status(400).json({ success: false, message: variantError });
     }
 
     // Needed to record stock/price changes below; also the 404 check and price validation.
@@ -1044,9 +1061,7 @@ export const applyAdminStatusChange = async (order, newStatus, req, { note } = {
       );
       if (claimed) {
         try {
-          await Product.bulkWrite(order.items.map(item => ({
-            updateOne: { filter: { _id: item.product }, update: { $inc: { stock: item.quantity } } },
-          })));
+          await restoreOrderItemsStock(order.items);
         } catch (stockErr) {
           console.error("Admin cancel: Failed to restore stock:", stockErr.message);
           warnings.push(`#${shortId}: stock restore failed — adjust inventory manually.`);
@@ -2141,7 +2156,7 @@ export const createDraftOrder = async (req, res) => {
     let totalAmount = 0;
     const orderItems = [];
 
-    // Calculate prices and lock inventory
+    // Calculate prices and resolve variants
     for (const item of items) {
       const qty = Number(item.quantity); // validated above as an integer >= 1
       let productMatch = null;
@@ -2151,27 +2166,28 @@ export const createDraftOrder = async (req, res) => {
         productMatch = { pid: item.pid || item.productId };
       }
 
-      const product = await Product.findOneAndUpdate(
-        { ...productMatch, stock: { $gte: qty } },
-        { $inc: { stock: -qty } },
-        { new: true, session }
-      );
-
+      const product = await Product.findOne(productMatch).session(session);
       if (!product) {
-        // Determine if it didn't exist or just didn't have stock
-        const exists = await Product.findOne(productMatch).session(session);
-        if (!exists) throw new Error(`Product ${item.productId} not found`);
-        throw new Error(`Insufficient stock for ${exists.name}`);
+        throw new Error(`Product ${item.productId} not found`);
       }
 
-      totalAmount += product.price * qty;
+      const effectiveStock = getEffectiveVariantStock(product, item.variant || null);
+      if (effectiveStock < qty) {
+        throw new Error(`Insufficient stock for ${product.name}${item.variant ? ` (${item.variant})` : ""}`);
+      }
+
+      const { price: unitPrice } = getEffectiveUnitPrice(product, item.variant || null);
+      totalAmount += unitPrice * qty;
 
       orderItems.push({
         product: product._id,
         quantity: qty,
-        priceAtPurchase: product.price
+        priceAtPurchase: unitPrice,
+        variant: item.variant || null,
       });
     }
+
+    await deductOrderItemsStock(orderItems, { session });
 
     const settings = await StoreSettings.findOne().session(session) || {
       shippingThreshold: 999, shippingCost: 99,

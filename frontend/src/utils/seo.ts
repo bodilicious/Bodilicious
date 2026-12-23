@@ -63,6 +63,16 @@ export interface SeoProductLike {
   seo_image_alt?: string;
   /** Named shades/sizes — used by the structured data builder to emit per-variant Offers. */
   variants?: string[];
+  variantLabel?: string;
+  variantOptions?: {
+    name: string;
+    price: number;
+    original_price?: number | null;
+    image?: string;
+    stock?: number;
+    isBundle?: boolean;
+    bundleItems?: string[];
+  }[];
 }
 
 /** Trim to a whole word rather than mid-word, appending an ellipsis. */
@@ -177,8 +187,10 @@ export function buildProductKeywords(product?: SeoProductLike | null): string | 
     product.sub_category,
     product.product_type,
     ...(product.concerns_targeted || []),
-    // Surface shade names as keywords — "Fair Skin foundation", etc.
-    ...(product.variants || []).map(v => `${product.name} ${v}`),
+    // Surface shade/option names as keywords
+    ...((product.variantOptions && product.variantOptions.length > 0
+      ? product.variantOptions.map(v => `${product.name} ${v.name}`)
+      : (product.variants || []).map(v => `${product.name} ${v}`))),
     BRAND,
     'dermatologically tested',
   ].filter(Boolean) as string[];

@@ -15,6 +15,7 @@ import { useCurrency } from '../hooks/useCurrency';
 import { getIsoAlpha2Code } from '../utils/countryMapper';
 import { useSEO } from '../hooks/useSEO';
 import { productImage } from '../utils/productImage';
+import { getVariantUnitPrice, getVariantDisplayImage, getVariantFieldLabel } from '../utils/productVariants';
 
 // ─── Module-level pincode cache ────────────────────────────────────────────────
 const pincodeCache: Record<string, { city: string; state: string; areas: string[] }> = {};
@@ -212,6 +213,7 @@ export default function ShippingPage() {
             productId: item.product?._id || item.product,
             pid: item.product?.pid,
             quantity: item.quantity,
+            variant: item.variant || null,
         }));
 
         fetchShippingQuote(itemsForQuote, { country: form.country }, appliedCoupon || undefined)
@@ -266,6 +268,7 @@ export default function ShippingPage() {
                 productId: item.product?._id || item.product,
                 pid: item.product?.pid,
                 quantity: item.quantity,
+                variant: item.variant || null,
             }));
 
             const data = await fetchShippingQuote(itemsForQuote, { country: form.country }, couponInput.trim().toUpperCase());
@@ -1223,12 +1226,15 @@ export default function ShippingPage() {
                                 <h2 className="font-serif text-xl text-dark-red mb-6">Order Summary</h2>
 
                                 <div className="space-y-4 mb-6 max-h-[280px] overflow-y-auto pr-1">
-                                    {validCartItems.map((item, idx) => (
+                                    {validCartItems.map((item, idx) => {
+                                        const unitPricing = getVariantUnitPrice(item.product, item.variant);
+                                        const itemImage = getVariantDisplayImage(item.product, item.variant);
+                                        return (
                                         <div key={idx} className="flex gap-4 items-start">
                                             <div className="w-16 h-20 bg-silk-light shrink-0 rounded-sm overflow-hidden">
                                                 <img
                                                     loading="lazy"
-                                                    src={productImage(item.product.images[0], 'thumb')}
+                                                    src={productImage(itemImage, 'thumb')}
                                                     alt={item.product.name}
                                                     className="w-full h-full object-contain p-1 mix-blend-multiply"
                                                 />
@@ -1236,16 +1242,17 @@ export default function ShippingPage() {
                                             <div className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
                                                 <p className="font-serif text-sm text-dark-red truncate">{item.product.name}</p>
                                                 {item.variant && (
-                                                    <p className="font-sans text-[10px] text-dark-red/70 uppercase tracking-wider">Shade: {item.variant}</p>
+                                                    <p className="font-sans text-[10px] text-dark-red/70 uppercase tracking-wider">{getVariantFieldLabel(item.product)}: {item.variant}</p>
                                                 )}
                                                 <p className="font-sans text-xs text-gray-500">Qty: {item.quantity}</p>
                                             </div>
-                                            <p className="shrink-0 font-sans text-sm font-semibold text-gray-900 pt-1">
-                                                {formatPrice(item.product.price * item.quantity)}
+                                            <p className="shrink-0 font-sans text-sm font-semibold text-gray-900 pt-1 tabular-nums">
+                                                {formatPrice(unitPricing.price * item.quantity)}
                                                 {userCurrency === 'USD' && <span className="text-[10px] ml-0.5 opacity-60">*</span>}
                                             </p>
                                         </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
 
                                 <div className="border-t border-silk pt-4 space-y-2 font-sans text-sm text-gray-600">

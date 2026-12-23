@@ -67,6 +67,14 @@ import { useCurrency } from '../hooks/useCurrency';
 import DOMPurify from 'dompurify';
 import { toTrustedHTML } from '../utils/trustedTypes';
 import { productImage } from '../utils/productImage';
+import {
+  resolveVariantOption,
+  getVariantUnitPrice,
+  getEffectiveVariantStock,
+  getProductPriceRange,
+  getVariantFieldLabel,
+  productHasOptions,
+} from '../utils/productVariants';
 
 const AccordionItem = ({
   title,
@@ -143,11 +151,23 @@ export default function ProductPage() {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedVariant, setSelectedVariant] = useState<string | null>(null);
 
   // ── SEO: update meta tags + inject Product JSON-LD when loaded ──
   // Shared with the Cloudflare bot renderer so both emit the same description,
   // and so an editorial seo_description set in the admin panel is honoured here.
   const productDesc = buildProductDescription(product);
+
+  const structuredOptions = product?.variantOptions && product.variantOptions.length > 0 ? product.variantOptions : null;
+  const activeOption = product && selectedVariant ? resolveVariantOption(product, selectedVariant) : null;
+  const activePricing = product
+    ? getVariantUnitPrice(product, selectedVariant)
+    : { price: 0, original_price: undefined };
+  const priceRange = product ? getProductPriceRange(product) : { minPrice: 0, maxPrice: 0, hasRange: false };
+  const effectiveStock = product
+    ? (selectedVariant ? getEffectiveVariantStock(product, selectedVariant) : product.stock)
+    : 0;
+  const hasAnyOptions = product ? productHasOptions(product) : false;
 
   const productSchema = product
     ? {
@@ -175,10 +195,42 @@ export default function ProductPage() {
         // is the differentiating dimension. This signals the product is part
         // of a product group and helps Google surface the right variant in
         // Shopping results.
-        ...(product.variants && product.variants.length > 0
+        ...(!structuredOptions && product.variants && product.variants.length > 0
           ? { variesBy: 'https://schema.org/color' }
           : {}),
-        offers: product.variants && product.variants.length > 0
+        offers: structuredOptions
+          ? {
+              '@type': 'AggregateOffer',
+              priceCurrency: 'INR',
+              lowPrice: String(priceRange.minPrice),
+              highPrice: String(priceRange.maxPrice),
+              offerCount: String(structuredOptions.length),
+              availability:
+                product.stock > 0
+                  ? 'https://schema.org/InStock'
+                  : 'https://schema.org/OutOfStock',
+              itemCondition: 'https://schema.org/NewCondition',
+              url: `https://bodilicious.in/product/${product.pid}`,
+              seller: { '@type': 'Organization', name: 'Bodilicious' },
+              offers: structuredOptions.map(opt => {
+                const optStock = getEffectiveVariantStock(product, opt.name);
+                return {
+                  '@type': 'Offer',
+                  name: `${product.name} — ${opt.name}`,
+                  priceCurrency: 'INR',
+                  price: String(opt.price),
+                  ...(opt.image ? { image: opt.image.startsWith('http') ? opt.image : `https://bodilicious.in${opt.image.startsWith('/') ? '' : '/'}${opt.image}` } : {}),
+                  availability:
+                    optStock > 0
+                      ? 'https://schema.org/InStock'
+                      : 'https://schema.org/OutOfStock',
+                  itemCondition: 'https://schema.org/NewCondition',
+                  url: `https://bodilicious.in/product/${product.pid}?option=${encodeURIComponent(opt.name)}`,
+                  seller: { '@type': 'Organization', name: 'Bodilicious' },
+                };
+              }),
+            }
+          : product.variants && product.variants.length > 0
           ? {
               '@type': 'AggregateOffer',
               priceCurrency: 'INR',
@@ -290,9 +342,11 @@ export default function ProductPage() {
 
 
   const [activeImage, setActiveImage] = useState(0);
+  const [overrideImageUrl, setOverrideImageUrl] = useState<string | null>(null);
+  const [isWideImage, setIsWideImage] = useState(false);
+  const mainImgRef = useRef<HTMLImageElement>(null);
   const [qty, setQty] = useState(1);
   const [activeAccordion, setActiveAccordion] = useState<string | null>(null);
-  const [selectedVariant, setSelectedVariant] = useState<string | null>(null);
 
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
@@ -380,9 +434,29 @@ export default function ProductPage() {
 
   useEffect(() => {
     setActiveImage(0);
+    setOverrideImageUrl(null);
     setQty(1);
     setActiveAccordion(null);
-    setSelectedVariant(null);
+
+    const requestedOption = searchParams.get('option') || searchParams.get('shade');
+    if (requestedOption && product) {
+      const matchedOpt = resolveVariantOption(product, requestedOption);
+      if (matchedOpt) {
+        setSelectedVariant(matchedOpt.name);
+        if (matchedOpt.image) {
+          const idx = product.images.findIndex((img) => img === matchedOpt.image);
+          if (idx >= 0) setActiveImage(idx);
+          else setOverrideImageUrl(matchedOpt.image);
+        }
+      } else if (product.variants?.includes(requestedOption)) {
+        setSelectedVariant(requestedOption);
+      } else {
+        setSelectedVariant(null);
+      }
+    } else {
+      setSelectedVariant(null);
+    }
+
     setOpenFaqIndex(0);
     setShowIngredientSidebar(false);
     setZoomStyle({ display: 'none', backgroundPosition: '0% 0%' });
@@ -513,30 +587,64 @@ export default function ProductPage() {
   }, [product?.pid, product?.name, product?.category, product?.price, userCurrency]); // pid is the primary dep; viewTracked ref + sessionStorage deduplicate
 
   const prevImage = useCallback(() => {
+    setOverrideImageUrl(null);
     setActiveImage((i) => (i === 0 ? (product?.images.length || 1) - 1 : i - 1));
   }, [product?.images.length]);
 
   const nextImage = useCallback(() => {
+    setOverrideImageUrl(null);
     setActiveImage((i) => (i === (product?.images.length || 1) - 1 ? 0 : i + 1));
   }, [product?.images.length]);
 
   const [variantError, setVariantError] = useState(false);
 
+  const handleSelectOption = useCallback((optionName: string) => {
+    setSelectedVariant(optionName);
+    setVariantError(false);
+    if (!product) return;
+    const opt = resolveVariantOption(product, optionName);
+    if (opt?.image) {
+      const idx = product.images.findIndex((img) => img === opt.image);
+      if (idx >= 0) {
+        setOverrideImageUrl(null);
+        setActiveImage(idx);
+      } else {
+        setOverrideImageUrl(opt.image);
+      }
+    }
+    const maxAllowed = getEffectiveVariantStock(product, optionName);
+    if (maxAllowed > 0) {
+      setQty((q) => Math.min(q, maxAllowed));
+    }
+  }, [product]);
+
   const handleAddToCart = useCallback(() => {
     if (product) {
-      if (product.variants && product.variants.length > 0 && !selectedVariant) {
+      if (hasAnyOptions && !selectedVariant) {
         setVariantError(true);
         setTimeout(() => setVariantError(false), 1800);
         return;
       }
+      if (effectiveStock <= 0) return;
       setVariantError(false);
       addToCart(product, qty, false, selectedVariant);
     }
-  }, [qty, addToCart, product, selectedVariant]);
+  }, [qty, addToCart, product, selectedVariant, hasAnyOptions, effectiveStock]);
+
+  const displayedImageUrl = overrideImageUrl || product?.images[activeImage] || '';
+
+  useEffect(() => {
+    const img = mainImgRef.current;
+    if (img && img.complete && img.naturalHeight > 0) {
+      setIsWideImage(img.naturalWidth / img.naturalHeight > 0.72);
+    } else {
+      setIsWideImage(false);
+    }
+  }, [displayedImageUrl]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    // Disable hover-zoom on touch devices / smaller screens
-    if (window.innerWidth < 1024 || showIngredientSidebar || activeImage !== 0) return;
+    // Disable hover-zoom on touch devices / smaller screens or wide non-portrait images
+    if (window.innerWidth < 1024 || showIngredientSidebar || activeImage !== 0 || overrideImageUrl || isWideImage) return;
 
     const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - left) / width) * 100;
@@ -778,9 +886,9 @@ export default function ProductPage() {
                   {product.images.map((img, idx) => (
                     <button
                       key={idx}
-                      onClick={() => setActiveImage(idx)}
+                      onClick={() => { setOverrideImageUrl(null); setActiveImage(idx); }}
                       className={`relative w-16 h-16 sm:w-20 sm:h-20 lg:w-full lg:h-auto lg:aspect-[9/16] shrink-0 overflow-hidden bg-white/70 border rounded-sm ${
-                        activeImage === idx
+                        !overrideImageUrl && activeImage === idx
                           ? 'border-dark-red'
                           : 'border-silk/60 hover:border-silk-dark'
                       } transition-colors duration-200`}
@@ -798,31 +906,42 @@ export default function ProductPage() {
             )}
 
             <div className="order-1 lg:order-2 w-full max-w-[760px] mx-auto">
+              {(() => {
+                const currentImageSrc = overrideImageUrl || product.images[activeImage];
+                const zoomEnabled = !overrideImageUrl && activeImage === 0 && !isWideImage;
+                return (
               <div
-                className={`relative w-full aspect-[9/16] bg-white/60 overflow-hidden flex items-center justify-center ${activeImage === 0 ? 'cursor-pointer lg:cursor-crosshair' : ''} shadow-sm border border-silk/40 rounded-sm ${isZoomed ? 'touch-none' : ''}`}
+                className={`relative w-full ${isWideImage ? 'aspect-[4/5] bg-white' : 'aspect-[9/16] bg-white/60'} overflow-hidden flex items-center justify-center ${zoomEnabled ? 'cursor-pointer lg:cursor-crosshair' : ''} shadow-sm border border-silk/40 rounded-sm ${isZoomed ? 'touch-none' : ''}`}
                 onMouseMove={handleMouseMove}
                 onMouseLeave={handleMouseLeave}
                 onClick={handleMobileTap}
                 onTouchMove={handleTouchMove}
               >
                 <img
-                  src={product.images[activeImage]}
-                  alt={ogAlt || product.name}
+                  ref={mainImgRef}
+                  src={currentImageSrc}
+                  alt={activeOption ? `${product.name} — ${activeOption.name}` : (ogAlt || product.name)}
                   loading="eager"
                   fetchPriority="high"
                   decoding="async"
-                  className={`w-full h-full object-cover transition-opacity duration-300 ${
-                    !showIngredientSidebar && activeImage === 0 && isZoomed ? 'opacity-0' : 'opacity-100'
+                  onLoad={(e) => {
+                    const { naturalWidth, naturalHeight } = e.currentTarget;
+                    if (naturalHeight > 0) {
+                      setIsWideImage(naturalWidth / naturalHeight > 0.72);
+                    }
+                  }}
+                  className={`w-full h-full ${isWideImage ? 'object-contain p-3 sm:p-5' : 'object-cover'} transition-opacity duration-300 ${
+                    !showIngredientSidebar && zoomEnabled && isZoomed ? 'opacity-0' : 'opacity-100'
                   }`}
                 />
 
-                {activeImage === 0 && (
+                {zoomEnabled && (
                   <div
                     className={`absolute inset-0 bg-no-repeat pointer-events-none transition-opacity duration-300 z-10 ${
                       showIngredientSidebar || !isZoomed ? 'opacity-0' : 'opacity-100'
                     }`}
                     style={{
-                      backgroundImage: `url("${product.images[activeImage]}")`,
+                      backgroundImage: `url("${currentImageSrc}")`,
                       backgroundSize: '180%',
                       backgroundRepeat: 'no-repeat',
                       backgroundPosition: zoomStyle.backgroundPosition,
@@ -898,17 +1017,22 @@ export default function ProductPage() {
                   </div>
                 )}
               </div>
+                );
+              })()}
             </div>
           </m.div>
 
           {/* Product Info */}
           <m.div variants={fadeUp} className="w-full max-w-2xl xl:max-w-xl xl:pt-4">
             <p className="text-[10px] font-sans tracking-[0.3em] uppercase text-ruby-red mb-3">
-              {product.category === 'skin'
-                ? 'Skin Care'
-                : product.category === 'hair'
-                  ? 'Hair Care'
-                  : 'Body Care'}
+              {{
+                skin: 'Skin Care',
+                hair: 'Hair Care',
+                body: 'Body Care',
+                lip: 'Lip Care',
+                makeup: 'Makeup',
+                other: 'Wellness',
+              }[product.category] ?? 'Beauty'}
             </p>
 
             {/* Honours the seo_h1 override so this matches the bot-rendered <h1> */}
@@ -925,26 +1049,35 @@ export default function ProductPage() {
 
             {/* Price display with optional strikethrough original price & Limited Offer badge */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-5 sm:mb-6">
-              <span className="text-2xl sm:text-[32px] font-sans font-bold text-dark-red tabular-nums leading-none">
-                {formatPrice(product.price)}
-                {userCurrency === 'USD' && <span className="text-sm ml-1 opacity-60">*</span>}
-              </span>
+              {structuredOptions && !selectedVariant && priceRange.hasRange ? (
+                <span className="text-2xl sm:text-[32px] font-sans font-bold text-dark-red tabular-nums leading-none">
+                  {formatPrice(priceRange.minPrice)} – {formatPrice(priceRange.maxPrice)}
+                  {userCurrency === 'USD' && <span className="text-sm ml-1 opacity-60">*</span>}
+                </span>
+              ) : (
+                <>
+                  <span className="text-2xl sm:text-[32px] font-sans font-bold text-dark-red tabular-nums leading-none">
+                    {formatPrice(activePricing.price)}
+                    {userCurrency === 'USD' && <span className="text-sm ml-1 opacity-60">*</span>}
+                  </span>
 
-              {Boolean(product.original_price && product.original_price > product.price) && (() => {
-                const savings = product.original_price! - product.price;
-                const savingsPercent = Math.round((savings / product.original_price!) * 100);
-                return (
-                  <>
-                    <span className="text-lg sm:text-xl font-sans text-stone-500 line-through tabular-nums leading-none">
-                      {formatPrice(product.original_price!)}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 bg-indian-red/10 border border-indian-red/20 text-indian-red text-xs font-sans font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
-                      <span className="w-1.5 h-1.5 rounded-full bg-indian-red motion-safe:animate-pulse" />
-                      Limited Offer · {savingsPercent >= 1 ? `Save ${savingsPercent}%` : `Save ${formatPrice(savings)}`}
-                    </span>
-                  </>
-                );
-              })()}
+                  {Boolean(activePricing.original_price && activePricing.original_price > activePricing.price) && (() => {
+                    const savings = activePricing.original_price! - activePricing.price;
+                    const savingsPercent = Math.round((savings / activePricing.original_price!) * 100);
+                    return (
+                      <>
+                        <span className="text-lg sm:text-xl font-sans text-stone-500 line-through tabular-nums leading-none">
+                          {formatPrice(activePricing.original_price!)}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 bg-indian-red/10 border border-indian-red/20 text-indian-red text-xs font-sans font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indian-red motion-safe:animate-pulse" />
+                          Limited Offer · {savingsPercent >= 1 ? `Save ${savingsPercent}%` : `Save ${formatPrice(savings)}`}
+                        </span>
+                      </>
+                    );
+                  })()}
+                </>
+              )}
             </div>
 
             <div
@@ -1009,12 +1142,138 @@ export default function ProductPage() {
               </div>
             )}
 
-            {product.variants && product.variants.length > 0 && (
+            {structuredOptions ? (
               <div className="mb-6">
                 {/* Header row */}
                 <div className="flex items-center justify-between mb-3">
                   <p className="text-[10px] sm:text-[11px] font-sans tracking-[0.12em] uppercase text-dark-red/70 font-medium">
-                    Select Shade <span className="text-ruby-red">*</span>
+                    {product.variantLabel?.trim() || 'Select Option'} <span className="text-ruby-red">*</span>
+                  </p>
+                  {selectedVariant && (
+                    <span className="text-[11px] font-sans text-ruby-red font-medium tracking-wide">
+                      {selectedVariant}
+                    </span>
+                  )}
+                </div>
+
+                {/* Rich Option Cards (Singles + Combined Bundles) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {structuredOptions.map((opt) => {
+                    const optStock = getEffectiveVariantStock(product, opt.name);
+                    const isOut = optStock <= 0;
+                    const isSelected = selectedVariant === opt.name;
+                    const optThumb = opt.image || product.images[0];
+                    const hasOptDiscount = Boolean(opt.original_price && opt.original_price > opt.price);
+
+                    return (
+                      <button
+                        key={opt.name}
+                        type="button"
+                        onClick={() => handleSelectOption(opt.name)}
+                        aria-pressed={isSelected}
+                        aria-label={`Select ${opt.name} — ${formatPrice(opt.price)}`}
+                        className={`group relative flex items-center gap-3 p-3 border rounded-sm text-left transition-all duration-200 ${
+                          opt.isBundle ? 'sm:col-span-2' : ''
+                        } ${
+                          isSelected
+                            ? 'border-ruby-red bg-ruby-red/[0.04] shadow-[0_0_0_1px] shadow-ruby-red/30'
+                            : isOut
+                              ? 'border-silk/50 bg-white/40 opacity-70 hover:border-dark-red/30'
+                              : 'border-silk/70 bg-white/80 hover:border-dark-red/40 hover:bg-silk-light/40'
+                        }`}
+                      >
+                        {optThumb && (
+                          <div className="w-12 h-14 shrink-0 bg-silk-light/50 border border-silk/40 rounded-sm overflow-hidden">
+                            <img
+                              src={productImage(optThumb, 'thumb')}
+                              alt={opt.name}
+                              loading="lazy"
+                              className="w-full h-full object-contain mix-blend-multiply p-0.5"
+                            />
+                          </div>
+                        )}
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {opt.swatchColor && (
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/10"
+                                style={{ backgroundColor: opt.swatchColor }}
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className={`text-xs sm:text-[13px] font-sans font-semibold truncate ${
+                              isSelected ? 'text-ruby-red' : 'text-dark-red'
+                            }`}>
+                              {opt.name}
+                            </span>
+                            {opt.badge && (
+                              <span className="text-[9px] font-sans font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-ruby-red text-white">
+                                {opt.badge}
+                              </span>
+                            )}
+                            {isOut && (
+                              <span className="text-[9px] font-sans font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-stone-200 text-stone-700">
+                                Sold Out
+                              </span>
+                            )}
+                          </div>
+
+                          {opt.subtitle && (
+                            <p className="text-[11px] font-sans text-dark-red/70 mt-0.5 line-clamp-1">
+                              {opt.subtitle}
+                            </p>
+                          )}
+
+                          {opt.isBundle && opt.bundleItems && opt.bundleItems.length > 0 && (
+                            <p className="text-[10px] font-sans text-ruby-red/85 mt-0.5">
+                              Includes: {opt.bundleItems.join(' + ')}
+                            </p>
+                          )}
+
+                          <div className="flex items-baseline gap-1.5 mt-1 tabular-nums">
+                            <span className="text-xs sm:text-sm font-sans font-bold text-dark-red">
+                              {formatPrice(opt.price)}
+                            </span>
+                            {hasOptDiscount && (
+                              <span className="text-[11px] font-sans text-stone-500 line-through">
+                                {formatPrice(opt.original_price!)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {isSelected && (
+                          <span className="w-5 h-5 rounded-full bg-ruby-red text-white flex items-center justify-center shrink-0">
+                            <svg className="w-3 h-3" fill="none" viewBox="0 0 12 12" aria-hidden="true">
+                              <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {variantError && (
+                  <p
+                    className="mt-2.5 text-[11px] font-sans text-ruby-red flex items-center gap-1.5 animate-shake"
+                    role="alert"
+                  >
+                    <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 16 16" aria-hidden="true">
+                      <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
+                      <path d="M8 5v3.5M8 10.5v.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
+                    Please select an option to continue
+                  </p>
+                )}
+              </div>
+            ) : product.variants && product.variants.length > 0 && (
+              <div className="mb-6">
+                {/* Header row */}
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-[10px] sm:text-[11px] font-sans tracking-[0.12em] uppercase text-dark-red/70 font-medium">
+                    {product.variantLabel?.trim() || 'Select Shade'} <span className="text-ruby-red">*</span>
                   </p>
                   {selectedVariant && (
                     <span className="text-[11px] font-sans text-ruby-red font-medium tracking-wide">
@@ -1038,7 +1297,7 @@ export default function ProductPage() {
                         key={v}
                         onClick={() => { setSelectedVariant(v); setVariantError(false); }}
                         aria-pressed={isSelected}
-                        aria-label={`Select shade: ${v}`}
+                        aria-label={`Select ${getVariantFieldLabel(product).toLowerCase()}: ${v}`}
                         className={`group flex items-center gap-2.5 px-3.5 py-2.5 border rounded-sm transition-all duration-200 ${
                           isSelected
                             ? 'border-ruby-red bg-ruby-red/[0.04] shadow-[0_0_0_1px] shadow-ruby-red/30'
@@ -1083,13 +1342,13 @@ export default function ProductPage() {
                       <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
                       <path d="M8 5v3.5M8 10.5v.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                     </svg>
-                    Please select a shade to continue
+                    Please select an option to continue
                   </p>
                 )}
               </div>
             )}
 
-            {product.stock > 0 ? (
+            {effectiveStock > 0 ? (
               <div ref={addToCartRef} className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap gap-3 sm:gap-4 mb-4 w-full">
                 <div className="flex border border-silk/80 h-14 w-full sm:w-36 items-center justify-between px-4 bg-white/60 shadow-sm rounded-sm">
                   <button
@@ -1099,10 +1358,10 @@ export default function ProductPage() {
                     <Minus size={14} />
                   </button>
 
-                  <span className="font-sans text-sm font-semibold text-dark-red">{qty}</span>
+                  <span className="font-sans text-sm font-semibold text-dark-red tabular-nums">{qty}</span>
 
                   <button
-                    onClick={() => setQty((q) => Math.min(product.stock, q + 1))}
+                    onClick={() => setQty((q) => Math.min(effectiveStock, q + 1))}
                     className="text-dark-red/60 hover:text-dark-red transition-colors p-2 -mr-2"
                   >
                     <Plus size={14} />
@@ -1130,14 +1389,14 @@ export default function ProductPage() {
               </div>
             ) : (
               <div className="h-14 bg-silk/30 flex items-center justify-center text-dark-red/60 font-sans text-xs tracking-widest uppercase mb-4 rounded-sm">
-                Out of Stock
+                {selectedVariant ? `${selectedVariant} — Out of Stock` : 'Out of Stock'}
               </div>
             )}
 
-            <p className="text-[10px] font-sans text-grey-beige uppercase tracking-wider mb-8 sm:mb-10">
-              {product.stock > 0 && product.stock <= 5
-                ? `Only ${product.stock} left in stock`
-                : product.stock > 5
+            <p className="text-[10px] font-sans text-grey-beige uppercase tracking-wider mb-8 sm:mb-10 tabular-nums">
+              {effectiveStock > 0 && effectiveStock <= 5
+                ? `Only ${effectiveStock} left in stock`
+                : effectiveStock > 5
                   ? 'In stock and ready to ship'
                   : 'We are restocking soon'}
             </p>
@@ -1704,28 +1963,35 @@ export default function ProductPage() {
           >
             <div className="flex items-center gap-3 max-w-xl mx-auto">
               <img
-                src={productImage(product.images[0], 'thumb')}
+                src={productImage(activeOption?.image || product.images[0], 'thumb')}
                 alt=""
                 aria-hidden="true"
                 className="w-11 h-11 rounded-md object-cover bg-white shrink-0 border border-silk/40"
               />
               <div className="min-w-0 flex-1">
-                <p className="font-sans text-xs font-semibold text-dark-red truncate">{product.name}</p>
+                <p className="font-sans text-xs font-semibold text-dark-red truncate">
+                  {product.name}{selectedVariant ? ` — ${selectedVariant}` : ''}
+                </p>
                 <div className="flex items-baseline gap-2">
-                  <p className="font-sans text-sm font-bold text-dark-red tabular-nums">{formatPrice(product.price)}</p>
-                  {Boolean(product.original_price && product.original_price > product.price) && (
+                  <p className="font-sans text-sm font-bold text-dark-red tabular-nums">
+                    {structuredOptions && !selectedVariant && priceRange.hasRange
+                      ? `${formatPrice(priceRange.minPrice)} – ${formatPrice(priceRange.maxPrice)}`
+                      : formatPrice(activePricing.price)}
+                  </p>
+                  {Boolean((!structuredOptions || selectedVariant) && activePricing.original_price && activePricing.original_price > activePricing.price) && (
                     <p className="font-sans text-xs text-stone-500 line-through tabular-nums">
-                      {formatPrice(product.original_price!)}
+                      {formatPrice(activePricing.original_price!)}
                     </p>
                   )}
                 </div>
               </div>
               <button
                 onClick={handleAddToCart}
-                className="shrink-0 bg-ruby-red text-white px-5 h-11 font-sans text-[11px] tracking-[0.18em] uppercase hover:bg-dark-red transition-colors flex items-center justify-center gap-2 rounded-sm shadow-md"
+                disabled={effectiveStock <= 0}
+                className="shrink-0 bg-ruby-red text-white px-5 h-11 font-sans text-[11px] tracking-[0.18em] uppercase hover:bg-dark-red transition-colors flex items-center justify-center gap-2 rounded-sm shadow-md disabled:opacity-50"
               >
                 <ShoppingBag size={15} />
-                Add
+                {hasAnyOptions && !selectedVariant ? 'Options' : 'Add'}
               </button>
             </div>
           </m.div>

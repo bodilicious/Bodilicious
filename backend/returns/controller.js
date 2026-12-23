@@ -6,6 +6,7 @@ import { logAction } from "../admin/controller.js";
 import { sendReturnApprovedEmail, sendReturnRejectedEmail } from "../email/emailService.js";
 import Razorpay from "razorpay";
 import { toRazorpayMinorUnits } from "../utils/currencies.js";
+import { restoreOrderItemsStock } from "../utils/productVariants.js";
 
 const AUTO_RESTOCK = process.env.AUTO_RESTOCK_ON_RECEIPT === "true";
 
@@ -197,11 +198,9 @@ export const markReceived = async (req, res) => {
         for (const item of order.items) {
           if (item.product?._id) {
             const qty = item.quantity || 1;
-            const updated = await Product.findByIdAndUpdate(
-              item.product._id,
-              { $inc: { stock: qty } },
-              { new: true }
-            ).select("stock");
+            const prevStock = item.product.stock ?? null;
+            await restoreOrderItemsStock([item]);
+            const updated = await Product.findById(item.product._id).select("stock").lean();
             const newStock = updated?.stock ?? null;
             restockLog.push({ pid: item.product.pid, addedQty: qty, newStock });
 
@@ -215,7 +214,7 @@ export const markReceived = async (req, res) => {
               metadata: {
                 targetType: "product",
                 targetId: item.product._id.toString(),
-                before: { stock: newStock !== null ? newStock - qty : null },
+                before: { stock: prevStock },
                 after: { stock: newStock },
                 reason: "return_received",
                 source: "admin"

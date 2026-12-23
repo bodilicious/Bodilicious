@@ -9,6 +9,7 @@ import { triggerFrontendDeploy } from "../utils/deployHook.js";
 import { isPublishedReview, recalculateRatings } from "./reviewModeration.js";
 import { clearResponseCache } from "../utils/responseCache.js";
 import { clearChatProductsCache } from "../chat/controller.js";
+import { normalizeVariantFields } from "../utils/productVariants.js";
 
 /**
  * CREATE PRODUCT
@@ -20,6 +21,11 @@ export const createProduct = async (req, res) => {
     const body = { ...req.body };
     if (body.price !== undefined) body.price_inr = body.price;
     else if (body.price_inr !== undefined) body.price = body.price_inr;
+
+    const variantErr = normalizeVariantFields(body);
+    if (variantErr) {
+      return res.status(400).json({ success: false, message: variantErr });
+    }
 
     const product = await Product.create({
       ...body,
@@ -180,13 +186,13 @@ export const getAllProducts = async (req, res) => {
     // Use space-separated strings for projection to guarantee Mongoose strictly excludes other fields.
     // Using $slice in the projection object causes MongoDB to return the entire document (including heavy descriptions and reviews).
     const projection = isSlim
-      ? 'pid name price original_price images rating ratingCount stock category brand isActive variants createdAt'
+      ? 'pid name price original_price images rating ratingCount stock category brand isActive variants variantLabel variantOptions createdAt'
       // sub_category / product_type / google_product_category / seo_title /
       // seo_description are here for the Merchant Center feed, which reads
       // this endpoint (worker.js handleProductFeed) and has no other source
       // for them. A few short strings per item — negligible next to
       // description + reviews.
-      : 'pid name price original_price images rating ratingCount stock category sub_category product_type google_product_category brand isActive description ingredients reviews seo_title seo_description variants';
+      : 'pid name price original_price images rating ratingCount stock category sub_category product_type google_product_category brand isActive description ingredients reviews seo_title seo_description variants variantLabel variantOptions';
 
     let productQuery = Product.find(query).select(projection).sort(sortObj).skip(skip).limit(numLimit);
 
@@ -326,8 +332,8 @@ export const getProductByPid = async (req, res) => {
     // Slim mode: only return card-level fields — used by pages that don't render
     // reviews, description, or ingredients (e.g. homepage best-seller section).
     const projection = isSlim
-      ? 'pid name price original_price images rating ratingCount stock category brand isActive variants'
-      : 'pid name brand images description category sub_category product_type google_product_category item_form ingredients benefits concerns_targeted usage price original_price stock product_weight_ml product_weight_g skin_type_suitable skin_type_not_suitable hair_type_suitable how_to_use tips warnings texture rating ratingCount isActive reviews seo_keywords seo_title seo_description seo_h1 seo_h2 seo_image_alt faqs variants';
+      ? 'pid name price original_price images rating ratingCount stock category brand isActive variants variantLabel variantOptions'
+      : 'pid name brand images description category sub_category product_type google_product_category item_form ingredients benefits concerns_targeted usage price original_price stock product_weight_ml product_weight_g skin_type_suitable skin_type_not_suitable hair_type_suitable how_to_use tips warnings texture rating ratingCount isActive reviews seo_keywords seo_title seo_description seo_h1 seo_h2 seo_image_alt faqs variants variantLabel variantOptions';
 
     let productQuery = Product.findOne({
       pid: req.params.pid,
@@ -420,6 +426,7 @@ export const updateProductByPid = async (req, res) => {
       category, sub_category, product_type, google_product_category, concerns_targeted,
       brand, ingredients, benefits, how_to_use, faqs,
       product_weight_g, product_weight_ml,
+      variants, variantLabel, variantOptions,
     } = req.body;
 
     const allowedUpdate = Object.fromEntries(
@@ -428,10 +435,16 @@ export const updateProductByPid = async (req, res) => {
         category, sub_category, product_type, google_product_category, concerns_targeted,
         brand, ingredients, benefits, how_to_use, faqs,
         product_weight_g, product_weight_ml,
+        variants, variantLabel, variantOptions,
       }).filter(([, v]) => v !== undefined)
     );
     if (allowedUpdate.price !== undefined) {
       allowedUpdate.price_inr = allowedUpdate.price;
+    }
+
+    const variantErr = normalizeVariantFields(allowedUpdate);
+    if (variantErr) {
+      return res.status(400).json({ success: false, message: variantErr });
     }
 
     const existing = await Product.findOne({ pid: req.params.pid, isActive: true }).select("price original_price").lean();

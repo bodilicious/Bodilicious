@@ -188,6 +188,24 @@ export function renderTrustFooter(frontendUrl) {
 }
 
 export function buildProductSchema(product, frontendUrl) {
+  const structuredOptions = Array.isArray(product.variantOptions) && product.variantOptions.length > 0
+    ? product.variantOptions
+    : null;
+  const prices = structuredOptions
+    ? structuredOptions.map(o => Number(o.price)).filter(p => Number.isFinite(p) && p >= 0)
+    : [];
+  const lowPrice = prices.length ? Math.min(...prices) : Number(product.price || 0);
+  const highPrice = prices.length ? Math.max(...prices) : Number(product.price || 0);
+
+  const returnPolicy = {
+    '@type': 'MerchantReturnPolicy',
+    applicableCountry: 'IN',
+    returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+    merchantReturnDays: 7,
+    returnMethod: 'https://schema.org/ReturnByMail',
+    returnFees: 'https://schema.org/ReturnShippingFees',
+  };
+
   return {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -203,33 +221,55 @@ export function buildProductSchema(product, frontendUrl) {
     ...(product.google_product_category
       ? { category: product.google_product_category }
       : {}),
-    offers: {
-      '@type': 'Offer',
-      priceCurrency: 'INR',
-      price: String(product.price),
-      availability:
-        product.stock > 0
-          ? 'https://schema.org/InStock'
-          : 'https://schema.org/OutOfStock',
-      itemCondition: 'https://schema.org/NewCondition',
-      url: `${frontendUrl}/product/${product.pid}`,
-      seller: { '@type': 'Organization', name: 'Bodilicious' },
-      // Matches the real policy on /shipping-refund: 7-day window on unused
-      // items with the original receipt, customer pays return shipping
-      // unless the item is defective or incorrect. Not adding shippingDetails
-      // alongside this — the real shipping cost is "calculated based on
-      // method, weight, dimensions, and address" (i.e. genuinely variable
-      // below the ₹1500 free-shipping threshold), so there's no single
-      // honest flat rate to declare here.
-      hasMerchantReturnPolicy: {
-        '@type': 'MerchantReturnPolicy',
-        applicableCountry: 'IN',
-        returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
-        merchantReturnDays: 7,
-        returnMethod: 'https://schema.org/ReturnByMail',
-        returnFees: 'https://schema.org/ReturnShippingFees',
-      },
-    },
+    offers: structuredOptions
+      ? {
+          '@type': 'AggregateOffer',
+          priceCurrency: 'INR',
+          lowPrice: String(lowPrice),
+          highPrice: String(highPrice),
+          offerCount: String(structuredOptions.length),
+          availability:
+            product.stock > 0
+              ? 'https://schema.org/InStock'
+              : 'https://schema.org/OutOfStock',
+          itemCondition: 'https://schema.org/NewCondition',
+          url: `${frontendUrl}/product/${product.pid}`,
+          seller: { '@type': 'Organization', name: 'Bodilicious' },
+          hasMerchantReturnPolicy: returnPolicy,
+          offers: structuredOptions.map(opt => ({
+            '@type': 'Offer',
+            name: `${product.name} — ${opt.name}`,
+            priceCurrency: 'INR',
+            price: String(opt.price),
+            availability:
+              (opt.stock ?? product.stock) > 0
+                ? 'https://schema.org/InStock'
+                : 'https://schema.org/OutOfStock',
+            itemCondition: 'https://schema.org/NewCondition',
+            url: `${frontendUrl}/product/${product.pid}?option=${encodeURIComponent(opt.name)}`,
+            seller: { '@type': 'Organization', name: 'Bodilicious' },
+          })),
+        }
+      : {
+          '@type': 'Offer',
+          priceCurrency: 'INR',
+          price: String(product.price),
+          availability:
+            product.stock > 0
+              ? 'https://schema.org/InStock'
+              : 'https://schema.org/OutOfStock',
+          itemCondition: 'https://schema.org/NewCondition',
+          url: `${frontendUrl}/product/${product.pid}`,
+          seller: { '@type': 'Organization', name: 'Bodilicious' },
+          // Matches the real policy on /shipping-refund: 7-day window on unused
+          // items with the original receipt, customer pays return shipping
+          // unless the item is defective or incorrect. Not adding shippingDetails
+          // alongside this — the real shipping cost is "calculated based on
+          // method, weight, dimensions, and address" (i.e. genuinely variable
+          // below the ₹1500 free-shipping threshold), so there's no single
+          // honest flat rate to declare here.
+          hasMerchantReturnPolicy: returnPolicy,
+        },
     ...(product.rating && product.ratingCount && product.ratingCount > 0
       ? {
           aggregateRating: {
@@ -395,7 +435,16 @@ export function renderProductHtml(product, frontendUrl) {
       <header>
         <h1>${escapeHtml(h1)}</h1>
         <div>${sanitizeBlogHtml(product.description || '')}</div>
-        <p>Price: ₹${escapeHtml(String(product.price))}${product.original_price && product.original_price > product.price ? ` <del>₹${escapeHtml(String(product.original_price))}</del> (Limited Offer)` : ''}</p>
+        <p>Price: ${(() => {
+          const opts = Array.isArray(product.variantOptions) && product.variantOptions.length > 0 ? product.variantOptions : null;
+          const ps = opts ? opts.map(o => Number(o.price)).filter(n => Number.isFinite(n) && n >= 0) : [];
+          if (ps.length > 1) {
+            const minP = Math.min(...ps);
+            const maxP = Math.max(...ps);
+            if (maxP > minP) return `₹${escapeHtml(String(minP))} – ₹${escapeHtml(String(maxP))}`;
+          }
+          return `₹${escapeHtml(String(product.price))}${product.original_price && product.original_price > product.price ? ` <del>₹${escapeHtml(String(product.original_price))}</del> (Limited Offer)` : ''}`;
+        })()}</p>
         ${product.rating && product.ratingCount
           ? `<p>Rated ${escapeHtml(String(product.rating.toFixed ? product.rating.toFixed(1) : product.rating))} out of 5 (${escapeHtml(String(product.ratingCount))} reviews)</p>`
           : ''}

@@ -1,4 +1,3 @@
- 
 import {
   createContext,
   useContext,
@@ -33,6 +32,7 @@ import {
 import { track } from '../utils/analytics';
 import { trackMetaAddToCart, trackMetaPurchase } from '../utils/metaPixel';
 import { getCurrencyForCountry } from '../utils/currencies';
+import { getVariantUnitPrice, getMaxAllowedCartQty } from '../utils/productVariants';
 
 /* ================================
    Types
@@ -411,7 +411,7 @@ const fetchUserProfileAndSync = useCallback(async () => {
       // Start with backend items (authoritative for existing user data)
       backendCart.forEach(item => {
         if (item.product?.pid) {
-          mergedMap.set(item.product.pid, { ...item });
+          mergedMap.set(`${item.product.pid}:${item.variant || ''}`, { ...item });
         }
       });
 
@@ -420,7 +420,8 @@ const fetchUserProfileAndSync = useCallback(async () => {
       prevItems.forEach(localItem => {
         if (!localItem.product?.pid) return;
 
-        const existing = mergedMap.get(localItem.product.pid);
+        const mergeKey = `${localItem.product.pid}:${localItem.variant || ''}`;
+        const existing = mergedMap.get(mergeKey);
         if (existing) {
           // Take the higher quantity rather than summing to prevent accidental
           // doubling when the same item was added both as a guest and while logged in.
@@ -431,7 +432,7 @@ const fetchUserProfileAndSync = useCallback(async () => {
           }
         } else {
           // New item from guest session
-          mergedMap.set(localItem.product.pid, { ...localItem });
+          mergedMap.set(mergeKey, { ...localItem });
           hasChanges = true;
         }
       });
@@ -493,7 +494,7 @@ const fetchUserProfileAndSync = useCallback(async () => {
 }, [getAuthHeaders]);
 
   const refreshCartFromCatalog = useCallback((
-    freshByPid: Map<string, { price: number; original_price?: number | null; stock: number; name: string }>
+    freshByPid: Map<string, { price: number; original_price?: number | null; stock: number; name: string; variantLabel?: string; variantOptions?: any[] }>
   ) => {
     if (freshByPid.size === 0) return;
     setCartItems(prev => {
@@ -502,11 +503,15 @@ const fetchUserProfileAndSync = useCallback(async () => {
         const latest = item.product?.pid ? freshByPid.get(item.product.pid) : undefined;
         if (!latest) return item;
         const normalizedOriginal = latest.original_price && latest.original_price > 0 ? latest.original_price : undefined;
+        const latestOptionsJson = JSON.stringify(latest.variantOptions || []);
+        const currentOptionsJson = JSON.stringify(item.product.variantOptions || []);
         if (
           item.product.price === latest.price &&
           item.product.original_price === normalizedOriginal &&
           item.product.stock === latest.stock &&
-          item.product.name === latest.name
+          item.product.name === latest.name &&
+          (item.product.variantLabel || '') === (latest.variantLabel || '') &&
+          currentOptionsJson === latestOptionsJson
         ) {
           return item;
         }
@@ -519,6 +524,8 @@ const fetchUserProfileAndSync = useCallback(async () => {
             original_price: normalizedOriginal,
             stock: latest.stock,
             name: latest.name,
+            ...(latest.variantLabel !== undefined ? { variantLabel: latest.variantLabel } : {}),
+            ...(latest.variantOptions !== undefined ? { variantOptions: latest.variantOptions } : {}),
           },
         };
       });
@@ -1038,18 +1045,20 @@ const triggerPasswordReset = async (email: string) => {
     // Never let the bag hold more than is in stock — the excess was only rejected at
     // the payment step ("Insufficient stock"), after the customer had filled in
     // the whole checkout.
-    const maxQty = typeof product.stock === 'number' && product.stock >= 0 ? product.stock : Infinity;
+    const effectiveStock = getMaxAllowedCartQty(product, variant, cartItems);
+    const maxQty = Number.isFinite(effectiveStock) && effectiveStock >= 0 ? effectiveStock : Infinity;
     const inBag = cartItems.find(i => i.product?.pid === product.pid && (i.variant || null) === (variant || null));
     const room = maxQty - Number(inBag?.quantity ?? 0);
+    const variantSuffix = variant ? ` (${variant})` : '';
     if (room <= 0) {
       import('react-hot-toast').then(({ toast }) => toast.error(
-        maxQty === 0 ? `${product.name} is out of stock.` : `Only ${maxQty} of ${product.name} available — they're all in your bag.`,
-        { id: `stock-${product.pid}` }
+        maxQty === 0 ? `${product.name}${variantSuffix} is out of stock.` : `Only ${maxQty} of ${product.name}${variantSuffix} available — they're all in your bag.`,
+        { id: `stock-${product.pid}-${variant || ''}` }
       ));
       return;
     }
     if (Number(quantity) > room) {
-      import('react-hot-toast').then(({ toast }) => toast(`Only ${maxQty} of ${product.name} available — added ${room}.`, { id: `stock-${product.pid}` }));
+      import('react-hot-toast').then(({ toast }) => toast(`Only ${maxQty} of ${product.name}${variantSuffix} available — added ${room}.`, { id: `stock-${product.pid}-${variant || ''}` }));
       quantity = room;
     }
 
@@ -1073,11 +1082,14 @@ const triggerPasswordReset = async (email: string) => {
       return newItems;
     });
 
+    const { price: unitPrice } = getVariantUnitPrice(product, variant);
+
     // 🚀 PostHog Client-Side Tracking (queued until the lazily-loaded SDK is ready)
     track('Added to Cart', {
       productId: product.pid,
       name: product.name,
-      price: product.price,
+      variant: variant || undefined,
+      price: unitPrice,
       quantity: quantity
     });
 
@@ -1086,7 +1098,7 @@ const triggerPasswordReset = async (email: string) => {
       id: product.pid,
       name: product.name,
       category: product.category,
-      value: Number(product.price || 0) * Number(quantity),
+      value: Number(unitPrice || 0) * Number(quantity),
       quantity: Number(quantity),
       currency: 'INR',
     });
@@ -1096,12 +1108,13 @@ const triggerPasswordReset = async (email: string) => {
       // GA4 Event
       (window as any).gtag('event', 'add_to_cart', {
         currency: userCurrency || 'INR',
-        value: Number(product.price || 0) * Number(quantity),
+        value: Number(unitPrice || 0) * Number(quantity),
         items: [
           {
             item_id: product.pid,
             item_name: product.name,
-            price: Number(product.price || 0),
+            item_variant: variant || undefined,
+            price: Number(unitPrice || 0),
             quantity: Number(quantity)
           }
         ]
@@ -1110,7 +1123,7 @@ const triggerPasswordReset = async (email: string) => {
       // Google Ads Specific Conversion
       (window as any).gtag('event', 'conversion', {
         send_to: 'AW-306323373/Y1B7CPHyt5gYEK2_iJIB',
-        value: Number(product.price || 0) * Number(quantity),
+        value: Number(unitPrice || 0) * Number(quantity),
         currency: userCurrency || 'INR'
       });
 
@@ -1150,9 +1163,10 @@ const triggerPasswordReset = async (email: string) => {
     setCartItems(prev => {
       const nextCart = prev.map(i => {
         if (!(i.product && i.product.pid === pid && (i.variant || null) === (variant || null))) return i;
-        const stock = typeof i.product.stock === 'number' && i.product.stock >= 0 ? i.product.stock : Infinity;
+        const stock = getMaxAllowedCartQty(i.product, i.variant, prev);
+        const cap = Number.isFinite(stock) && stock >= 0 ? stock : Infinity;
         // Clamp to 1..stock (never below 1 here — removal is removeFromCart's job).
-        return { ...i, quantity: Math.max(1, Math.min(Math.floor(Number(qty)) || 1, stock)) };
+        return { ...i, quantity: Math.max(1, Math.min(Math.floor(Number(qty)) || 1, cap)) };
       });
       setTimeout(() => syncCartToBackend(nextCart), 0);
       return nextCart;
@@ -1658,7 +1672,7 @@ const triggerPasswordReset = async (email: string) => {
   const cartTotal = cartItems.reduce((sum, i) => {
     if (!i.product) return sum;
     const qty = Number(i.quantity ?? 0);
-    const price = Number((i.product as any).price ?? 0);
+    const { price } = getVariantUnitPrice(i.product, i.variant);
     return sum + price * qty;
   }, 0);
 

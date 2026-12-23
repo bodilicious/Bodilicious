@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
 import StockHistoryDrawer from './StockHistoryDrawer';
 import Select from '../components/Select';
+import { getProductPriceRange } from '../utils/productVariants';
 
 const ProductManagement: React.FC = () => {
   const navigate = useNavigate();
@@ -352,12 +353,22 @@ const ProductManagement: React.FC = () => {
                   </span>
                 </td>
                 <td className="px-4 py-4 font-bold text-dark-red tabular-nums">
-                  ₹{product.price}
-                  {product.original_price && product.original_price > product.price ? (
-                    <span className="ml-1.5 text-xs text-gray-400 line-through font-normal tabular-nums">
-                      ₹{product.original_price}
-                    </span>
-                  ) : null}
+                  {(() => {
+                    const range = getProductPriceRange(product);
+                    if (range.hasRange) {
+                      return <>₹{range.minPrice} – ₹{range.maxPrice}</>;
+                    }
+                    return (
+                      <>
+                        ₹{product.price}
+                        {product.original_price && product.original_price > product.price ? (
+                          <span className="ml-1.5 text-xs text-gray-400 line-through font-normal tabular-nums">
+                            ₹{product.original_price}
+                          </span>
+                        ) : null}
+                      </>
+                    );
+                  })()}
                 </td>
                 <td className="px-4 py-4">
                   {editingStockId === product._id ? (

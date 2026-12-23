@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import toast from 'react-hot-toast';
 import { useCurrency } from '../../hooks/useCurrency';
 import { productImage } from '../../utils/productImage';
+import { productHasOptions, getProductPriceRange } from '../../utils/productVariants';
 
 interface Props {
     wishlist: Product[];
@@ -19,8 +20,8 @@ export default function WishlistPreviewSection({ wishlist, navigateTo }: Props) 
     const previewItems = wishlist.slice(0, 4);
 
     const handleQuickAdd = (product: Product) => {
-        // Required selection check: Products with variants need selection
-        if ((product.variants && product.variants.length > 0) || !product.price) {
+        // Required selection check: Products with variants/options need selection
+        if (productHasOptions(product) || !product.price) {
             toast.success("Please select your option/size");
             navigateTo('product', product.pid);
             return;
@@ -105,10 +106,19 @@ export default function WishlistPreviewSection({ wishlist, navigateTo }: Props) 
                                     <h4 className="font-sans text-[11px] text-dark font-medium truncate mb-0.5">{product.name}</h4>
                                     <div className="flex items-center justify-between">
                                         <div className="flex items-baseline gap-1.5">
-                                            <p className="font-sans text-xs text-ruby-red font-semibold tabular-nums">{formatPrice(product.price)}</p>
-                                            {product.original_price && product.original_price > product.price ? (
-                                                <span className="font-sans text-[10px] text-stone-500 line-through tabular-nums">{formatPrice(product.original_price)}</span>
-                                            ) : null}
+                                            {(() => {
+                                                const range = getProductPriceRange(product);
+                                                return (
+                                                    <>
+                                                        <p className="font-sans text-xs text-ruby-red font-semibold tabular-nums">
+                                                            {range.hasRange ? `${formatPrice(range.minPrice)} – ${formatPrice(range.maxPrice)}` : formatPrice(product.price)}
+                                                        </p>
+                                                        {!range.hasRange && product.original_price && product.original_price > product.price ? (
+                                                            <span className="font-sans text-[10px] text-stone-500 line-through tabular-nums">{formatPrice(product.original_price)}</span>
+                                                        ) : null}
+                                                    </>
+                                                );
+                                            })()}
                                         </div>
                                         {product.stock > 0 && product.stock < 5 && (
                                             <span className="text-[9px] text-amber-600 font-bold uppercase tracking-tighter flex items-center gap-0.5">

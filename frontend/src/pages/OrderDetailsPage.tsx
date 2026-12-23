@@ -20,6 +20,7 @@ import Footer from '../components/Footer';
 import toast from 'react-hot-toast';
 import { useSEO } from '../hooks/useSEO';
 import { productImage } from '../utils/productImage';
+import { getVariantDisplayImage, getVariantFieldLabel } from '../utils/productVariants';
 
 export default function OrderDetailsPage() {
     useSEO({
@@ -499,14 +500,16 @@ export default function OrderDetailsPage() {
                                         </div>
                                     </div>
                                     <div className="p-0">
-                                        {order.items.map((item, idx) => (
+                                        {order.items.map((item, idx) => {
+                                            const itemImage = getVariantDisplayImage(item.product, item.variant);
+                                            return (
                                             <div key={idx} className="flex items-center gap-4 p-4 border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
                                                 <div className="w-12 h-12 bg-gray-100 border border-gray-200 rounded flex-shrink-0 overflow-hidden">
-                                                    {item.product?.images?.[0] ? (
+                                                    {itemImage ? (
                                                         <img 
                                                           loading="lazy"
-                                                          src={productImage(item.product.images[0], 'thumb')}  
-                                                          alt={item.product.name} 
+                                                          src={productImage(itemImage, 'thumb')}  
+                                                          alt={item.product?.name || 'Product'} 
                                                           className="w-full h-full object-contain p-1 mix-blend-multiply" 
                                                         />
                                                     ) : (
@@ -526,7 +529,7 @@ export default function OrderDetailsPage() {
                                                         </span>
                                                     )}
                                                     {item.variant && (
-                                                        <p className="font-sans text-[10px] text-dark-red/70 uppercase tracking-wider mt-0.5">Shade: {item.variant}</p>
+                                                        <p className="font-sans text-[10px] text-dark-red/70 uppercase tracking-wider mt-0.5">{getVariantFieldLabel(item.product)}: {item.variant}</p>
                                                     )}
                                                     <p className="text-xs font-sans text-grey-beige mt-1 uppercase tracking-wider">{item.product?.category || 'Standard'}</p>
                                                 </div>
@@ -537,7 +540,8 @@ export default function OrderDetailsPage() {
                                                     {formatCurrency(item.priceAtPurchase * itemFx * item.quantity)}
                                                 </div>
                                             </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 </div>
 

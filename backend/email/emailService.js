@@ -147,7 +147,7 @@ export const sendOrderConfirmationEmail = async (order, userEmail, userName) => 
         (item) => `
           <tr>
             <td style="padding:12px 10px; border-bottom:1px solid #eeeeee; vertical-align:top;">
-              <strong>${esc(item?.product?.name || item?.name || "Product")}</strong><br>
+              <strong>${esc(item?.product?.name || item?.name || "Product")}${item?.variant ? ` — ${esc(item.variant)}` : ""}</strong><br>
               <span style="color:#777777; font-size:13px;">Qty: ${item?.quantity || 0}</span>
             </td>
             <td style="padding:12px 10px; border-bottom:1px solid #eeeeee; text-align:right; vertical-align:top;">
@@ -384,7 +384,7 @@ export const sendAdminNewOrderAlert = async (order) => {
         (item) => `
           <tr>
             <td style="padding:10px 0; border-bottom:1px solid #eeeeee;">
-              <strong>${esc(item?.product?.name || item?.name || "Product")}</strong><br>
+              <strong>${esc(item?.product?.name || item?.name || "Product")}${item?.variant ? ` — ${esc(item.variant)}` : ""}</strong><br>
               <span style="color:#777777; font-size:12px;">Qty: ${item?.quantity || 0} | ${formatMoney(lineTotal(item, order), order?.currency)}</span>
             </td>
           </tr>

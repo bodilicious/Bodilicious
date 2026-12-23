@@ -1,4 +1,3 @@
-
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
@@ -13,6 +12,7 @@ import { useCurrency } from '../hooks/useCurrency';
 import { useSEO } from '../hooks/useSEO';
 import { toTrustedScriptURL } from '../utils/trustedTypes';
 import { productImage } from '../utils/productImage';
+import { getVariantUnitPrice, getVariantDisplayImage, getVariantFieldLabel } from '../utils/productVariants';
 
 // ─── Checkout session timeout constants ──────────────────────────────────────
 // ⚠️ TEST VALUES — restore for production:
@@ -1107,12 +1107,15 @@ export default function PaymentPage() {
                                 <h2 className="font-serif text-xl text-dark-red mb-5">Order Summary</h2>
 
                                 <div className="space-y-4 mb-5 max-h-[300px] overflow-y-auto pr-2">
-                                    {validCartItems.map((item: CartItem, idx: number) => (
+                                    {validCartItems.map((item: CartItem, idx: number) => {
+                                        const unitPricing = getVariantUnitPrice(item.product, item.variant);
+                                        const itemImage = getVariantDisplayImage(item.product, item.variant);
+                                        return (
                                         <div key={idx} className="flex gap-4">
                                             <div className="w-16 h-20 bg-silk-light shrink-0">
                                                 <img
                                                     loading="lazy"
-                                                    src={productImage(item.product.images[0], 'thumb')}
+                                                    src={productImage(itemImage, 'thumb')}
                                                     alt=""
                                                     className="w-full h-full object-contain p-1 mix-blend-multiply"
                                                 />
@@ -1120,16 +1123,17 @@ export default function PaymentPage() {
                                             <div className="flex-1 min-w-0 flex flex-col justify-center">
                                                 <h3 className="font-serif text-sm text-dark-red truncate">{item.product.name}</h3>
                                                 {item.variant && (
-                                                    <p className="font-sans text-[10px] text-dark-red/70 uppercase tracking-wider mt-0.5">Shade: {item.variant}</p>
+                                                    <p className="font-sans text-[10px] text-dark-red/70 uppercase tracking-wider mt-0.5">{getVariantFieldLabel(item.product)}: {item.variant}</p>
                                                 )}
                                                 <p className="font-sans text-xs text-gray-500 mt-1">Qty: {item.quantity}</p>
                                             </div>
-                                            <div className="shrink-0 flex items-center font-sans text-sm font-semibold text-gray-900">
-                                                {formatPrice(item.product.price * item.quantity)}
+                                            <div className="shrink-0 flex items-center font-sans text-sm font-semibold text-gray-900 tabular-nums">
+                                                {formatPrice(unitPricing.price * item.quantity)}
                                                 {userCurrency === 'USD' && <span className="text-[10px] ml-0.5 opacity-60">*</span>}
                                             </div>
                                         </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
 
                                 <div className="border-t border-silk pt-4 space-y-3 font-sans text-sm">

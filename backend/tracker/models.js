@@ -523,7 +523,7 @@ const Order =
  * product documents (descriptions, ingredients, FAQs, every review) into each order
  * response, tens of KB per line item.
  */
-export const ORDER_ITEM_PRODUCT_FIELDS = "pid name price images category slug hsn_code product_weight_g product_weight_ml";
+export const ORDER_ITEM_PRODUCT_FIELDS = "pid name price images category slug hsn_code product_weight_g product_weight_ml variantLabel variantOptions";
 
 export const customerVisibleOrderFilter = (userId) => ({
   user: userId,

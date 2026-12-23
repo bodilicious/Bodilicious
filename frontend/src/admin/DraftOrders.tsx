@@ -11,6 +11,7 @@ import { useApp } from '../context/AppContext';
 import toast from 'react-hot-toast';
 import Select from '../components/Select';
 import { formatCurrency } from '../utils/currencies';
+import { getVariantUnitPrice, getEffectiveVariantStock } from '../utils/productVariants';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
 
@@ -106,7 +107,10 @@ const DraftOrders: React.FC = () => {
   };
 
   const addToCart = (product: any) => {
-    const defaultVariant = product.variants && product.variants.length > 0 ? product.variants[0] : null;
+    const defaultVariant =
+      product.variantOptions && product.variantOptions.length > 0
+        ? product.variantOptions[0].name
+        : (product.variants && product.variants.length > 0 ? product.variants[0] : null);
     const exists = cartItems.find(item => item.product._id === product._id && item.variant === defaultVariant);
     if (exists) {
       setCartItems(cartItems.map(item => 
@@ -121,33 +125,45 @@ const DraftOrders: React.FC = () => {
     setProducts([]);
   };
 
-  const updateQuantity = (id: string, qty: number) => {
+  const getRowKey = (item: { product: any; variant?: string | null }) =>
+    `${item.product._id}:${item.variant || ''}`;
+
+  const updateQuantity = (rowKey: string, qty: number) => {
     if (qty < 1) return;
-    setCartItems(cartItems.map(item => item.product._id === id ? { ...item, quantity: qty } : item));
+    setCartItems(cartItems.map(item => getRowKey(item) === rowKey ? { ...item, quantity: qty } : item));
+  };
+
+  const updateVariant = (rowKey: string, newVariant: string) => {
+    setCartItems(cartItems.map(item => getRowKey(item) === rowKey ? { ...item, variant: newVariant } : item));
   };
 
   // What's typed in each quantity box. Writing straight to the number made the box
   // impossible to clear: backspace snapped it back to 1, so retyping "5" gave "15".
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
-  const handleQtyInput = (item: { product: any; quantity: number }, raw: string) => {
-    setQtyDrafts(d => ({ ...d, [item.product._id]: raw }));
+  const handleQtyInput = (item: { product: any; quantity: number; variant?: string | null }, raw: string) => {
+    const rowKey = getRowKey(item);
+    setQtyDrafts(d => ({ ...d, [rowKey]: raw }));
     const n = Number(raw);
+    const maxStock = getEffectiveVariantStock(item.product, item.variant);
     if (raw !== '' && Number.isInteger(n) && n >= 1) {
-      updateQuantity(item.product._id, item.product.stock > 0 ? Math.min(n, item.product.stock) : n);
+      updateQuantity(rowKey, maxStock > 0 ? Math.min(n, maxStock) : n);
     }
   };
-  const settleQty = (id: string) => setQtyDrafts(d => {
+  const settleQty = (rowKey: string) => setQtyDrafts(d => {
     const next = { ...d };
-    delete next[id]; // show the committed quantity again (an empty box falls back to it)
+    delete next[rowKey]; // show the committed quantity again (an empty box falls back to it)
     return next;
   });
 
-  const removeItem = (id: string) => {
-    setCartItems(cartItems.filter(item => item.product._id !== id));
+  const removeItem = (rowKey: string) => {
+    setCartItems(cartItems.filter(item => getRowKey(item) !== rowKey));
   };
 
   const calculateTotal = () => {
-    const subtotal = cartItems.reduce((acc, item) => acc + (item.product.price * item.quantity), 0);
+    const subtotal = cartItems.reduce((acc, item) => {
+      const { price } = getVariantUnitPrice(item.product, item.variant);
+      return acc + (price * item.quantity);
+    }, 0);
     // Same rule as createDraftOrder on the server (domestic vs international rate card).
     const isIndia = ['india', 'in', 'bharat', 'ind'].includes((shippingDetails.country || 'India').toLowerCase().trim());
     const shipping = isIndia
@@ -368,26 +384,47 @@ const DraftOrders: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-silk-light">
-                    {cartItems.map(item => (
-                      <tr key={item.product._id}>
-                        <td className="p-3 font-medium text-dark-red">{item.product.name}</td>
-                        <td className="p-3">{formatCurrency(item.product.price)}</td>
+                    {cartItems.map(item => {
+                      const rowKey = getRowKey(item);
+                      const { price: unitPrice } = getVariantUnitPrice(item.product, item.variant);
+                      const maxStock = getEffectiveVariantStock(item.product, item.variant);
+                      const optionNames: string[] = item.product.variantOptions?.length
+                        ? item.product.variantOptions.map((o: any) => o.name)
+                        : (item.product.variants || []);
+                      return (
+                      <tr key={rowKey}>
+                        <td className="p-3 font-medium text-dark-red">
+                          <div>{item.product.name}</div>
+                          {optionNames.length > 0 && (
+                            <select
+                              value={item.variant || ''}
+                              onChange={e => updateVariant(rowKey, e.target.value)}
+                              className="mt-1 text-xs p-1 border border-silk-light rounded bg-gray-50 text-dark-red"
+                            >
+                              {optionNames.map(opt => (
+                                <option key={opt} value={opt}>{opt}</option>
+                              ))}
+                            </select>
+                          )}
+                        </td>
+                        <td className="p-3 tabular-nums">{formatCurrency(unitPrice)}</td>
                         <td className="p-3">
                           <input 
-                            type="number" min="1" max={item.product.stock}
+                            type="number" min="1" max={maxStock}
                             className="w-16 p-1 border border-silk-light rounded text-center outline-none"
-                            value={qtyDrafts[item.product._id] ?? String(item.quantity)}
+                            value={qtyDrafts[rowKey] ?? String(item.quantity)}
                             onChange={e => handleQtyInput(item, e.target.value)}
-                            onBlur={() => settleQty(item.product._id)}
+                            onBlur={() => settleQty(rowKey)}
                           />
                         </td>
                         <td className="p-3 text-right">
-                          <button onClick={() => removeItem(item.product._id)} className="text-gray-400 hover:text-red-500">
+                          <button onClick={() => removeItem(rowKey)} className="text-gray-400 hover:text-red-500">
                             <X size={18} />
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                   </table>
                 </div>

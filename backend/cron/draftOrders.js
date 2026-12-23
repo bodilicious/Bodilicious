@@ -3,6 +3,7 @@ import Razorpay from "razorpay";
 import Order from "../tracker/models.js";
 import Product from "../products/models.js";
 import UserProfile from "../profile/models.js";
+import { restoreOrderItemsStock } from "../utils/productVariants.js";
 
 /**
  * True when Razorpay holds a successful payment for this order. The sweep must not
@@ -132,18 +133,43 @@ export const initDraftOrderCleanupCron = () => {
 
             if (claimedOrders.length === 0) return;
 
-            const bulkProductOps = [];
             const claimedIds = [];
+
+            for (const order of abandonedOrders) {
+                if (razorpay && (order.razorpayOrderId || order.paymentLinkId)) {
+                    try {
+                        if (await hasRazorpayPayment(razorpay, order)) {
+                            console.warn(`[Cron] Order ${order._id} has a successful Razorpay payment — not abandoning it; reconciliation will complete it.`);
+                            continue;
+                        }
+                    } catch (err) {
+                        console.error(`[Cron] Couldn't check Razorpay for order ${order._id}; leaving it for the next run:`, err.message);
+                        continue;
+                    }
+                }
+                const claimed = await Order.findOneAndUpdate(
+                    {
+                        _id: order._id,
+                        paymentStatus: { $in: ["pending", "failed"] },
+                        isStockRestored: { $ne: true },
+                        needsManualReview: { $ne: true }
+                    },
+                    { $set: { orderStatus: "abandoned", isStockRestored: true } },
+                    { new: true }
+                );
+                if (claimed) {
+                    claimedOrders.push(claimed);
+                }
+            }
+
+            if (claimedOrders.length === 0) return;
+
+            const allItemsToRestore = [];
 
             for (const order of claimedOrders) {
                 claimedIds.push(order._id);
-                for (const item of order.items) {
-                    bulkProductOps.push({
-                        updateOne: {
-                            filter: { _id: item.product },
-                            update: { $inc: { stock: item.quantity } }
-                        }
-                    });
+                if (order.items?.length) {
+                    allItemsToRestore.push(...order.items);
                 }
 
                 // Release welcome offer lock if they haven't used it successfully elsewhere
@@ -163,8 +189,8 @@ export const initDraftOrderCleanupCron = () => {
                 }
             }
 
-            if (bulkProductOps.length > 0) {
-                await Product.bulkWrite(bulkProductOps);
+            if (allItemsToRestore.length > 0) {
+                await restoreOrderItemsStock(allItemsToRestore);
             }
 
             console.log(`[Cron] Marked ${claimedIds.length} Razorpay drafts as abandoned and restored inventory.`);

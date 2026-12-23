@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useState, useRef, useEffect } from 'react';
 import { Heart, ShoppingBag, Eye } from 'lucide-react';
 import { Product } from '../types';
 import { useApp } from '../context/AppContext';
@@ -8,6 +8,7 @@ import StarRating from './StarRating';
 import { m, useReducedMotion, AnimatePresence } from 'framer-motion';
 import { hoverLift, hoverLiftSubtle } from '../utils/motionTokens';
 import { productImage, productSrcSet } from '../utils/productImage';
+import { getProductPriceRange, productHasOptions } from '../utils/productVariants';
 
 interface ProductCardProps {
   product: Product;
@@ -43,6 +44,17 @@ export default memo(function ProductCard({
   const { formatPrice, userCurrency } = useCurrency();
   const inWishlist = isInWishlist(product.pid);
   const [addedFlash, setAddedFlash] = useState(false);
+  const [isWideImage, setIsWideImage] = useState(false);
+  const cardImgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    const img = cardImgRef.current;
+    if (img && img.complete && img.naturalHeight > 0) {
+      setIsWideImage(img.naturalWidth / img.naturalHeight > 0.72);
+    } else {
+      setIsWideImage(false);
+    }
+  }, [product.images[0]]);
 
   const shouldReduceMotion = useReducedMotion();
   const lift     = shouldReduceMotion ? {} : hoverLift;
@@ -60,8 +72,11 @@ export default memo(function ProductCard({
 
   const navigate = useNavigate();
 
-  const hasDiscount = Boolean(product.original_price && product.original_price > product.price);
-  const savings = hasDiscount ? product.original_price! - product.price : 0;
+  const hasOptions = productHasOptions(product);
+  const { minPrice, maxPrice, hasRange } = getProductPriceRange(product);
+  const displayPrice = product.variantOptions?.length ? minPrice : product.price;
+  const hasDiscount = Boolean(!hasRange && product.original_price && product.original_price > displayPrice);
+  const savings = hasDiscount ? product.original_price! - displayPrice : 0;
   const rawDiscountPercent = hasDiscount && product.original_price
     ? Math.round((savings / product.original_price) * 100)
     : (salePercent ?? 0);
@@ -72,8 +87,8 @@ export default memo(function ProductCard({
     e.stopPropagation();
     if (product.stock === 0) return;
     
-    // If product has variants, direct user to product page to select one
-    if (product.variants && product.variants.length > 0) {
+    // If product has variants/options, direct user to product page to select one
+    if (hasOptions) {
       navigate(`/product/${product.pid}`);
       return;
     }
@@ -95,6 +110,7 @@ export default memo(function ProductCard({
         className="relative overflow-hidden cursor-pointer bg-silk-light aspect-[9/16] block rounded-sm"
       >
         <m.img
+          ref={cardImgRef}
           whileHover={subtleLift}
           transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
           src={productImage(product.images[0], 'card')}
@@ -105,7 +121,13 @@ export default memo(function ProductCard({
           height={900}
           loading="lazy"
           decoding="async"
-          className="w-full h-full object-cover scale-100 group-hover:scale-105 transition-transform duration-700 ease-out mix-blend-multiply"
+          onLoad={(e) => {
+            const { naturalWidth, naturalHeight } = e.currentTarget;
+            if (naturalHeight > 0) {
+              setIsWideImage(naturalWidth / naturalHeight > 0.72);
+            }
+          }}
+          className={`w-full h-full ${isWideImage ? 'object-contain p-2' : 'object-cover'} scale-100 group-hover:scale-105 transition-transform duration-700 ease-out mix-blend-multiply`}
         />
 
         {/* Hover tint */}
@@ -172,7 +194,7 @@ export default memo(function ProductCard({
             }`}
           >
             <ShoppingBag size={14} />
-            {product.stock === 0 ? 'Sold out' : addedFlash ? 'Added!' : (product.variants && product.variants.length > 0) ? 'Select Option' : 'Add to bag'}
+            {product.stock === 0 ? 'Sold out' : addedFlash ? 'Added!' : hasOptions ? 'Select Option' : 'Add to bag'}
           </button>
         </AnimatePresence>
       </Link>
@@ -219,7 +241,7 @@ export default memo(function ProductCard({
               </span>
             ) : null}
             <span className="font-sans font-semibold text-dark-red text-sm tabular-nums">
-              {formatPrice(product.price)}
+              {hasRange ? `${formatPrice(minPrice)} – ${formatPrice(maxPrice)}` : formatPrice(displayPrice)}
               {userCurrency === 'USD' && <span className="text-[10px] ml-0.5 opacity-60">*</span>}
             </span>
           </div>

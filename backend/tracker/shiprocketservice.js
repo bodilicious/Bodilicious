@@ -1,4 +1,5 @@
 import Order from "./models.js";
+import { getEffectiveUnitPrice } from "../utils/productVariants.js";
 
 const COUNTRY_ISO_MAP = {
     "Afghanistan": "AF",
@@ -375,6 +376,27 @@ export const getInternationalShippingRate = async (deliveryCountry, deliveryPinc
  *   explicitly clicking "Push to Shiprocket" for one specific order IS the human
  *   confirmation the gate is meant to require, so it must not also block that path.
  */
+const mapShiprocketOrderItems = (order) =>
+  (order.items || []).map(item => {
+    const product = item.product || {};
+    const baseName = product.name || "Product";
+    const baseSku = product.pid || product._id?.toString() || "SKU";
+    const { skuSuffix } = getEffectiveUnitPrice(product, item.variant);
+
+    const variantSuffix = item.variant ? ` - ${item.variant}` : '';
+    const variantSkuSuffix = skuSuffix ? `-${skuSuffix}` : '';
+
+    return {
+      name: baseName + variantSuffix,
+      sku: baseSku + variantSkuSuffix,
+      units: item.quantity,
+      selling_price: item.priceAtPurchase || product.price || 0,
+      discount: 0,
+      tax: 0,
+      hsn: product.hsn_code || "33049910",
+    };
+  });
+
 export const pushOrderToShiprocket = async (order, opts = {}) => {
   try {
     if (!process.env.SHIPROCKET_EMAIL || !process.env.SHIPROCKET_PASSWORD) return;
@@ -399,24 +421,7 @@ export const pushOrderToShiprocket = async (order, opts = {}) => {
     const token = await getShiprocketToken();
     const shippingDetails = order.shippingDetails;
 
-    const shiprocketItems = order.items.map(item => {
-      const product = item.product || {};
-      const baseName = product.name || "Product";
-      const baseSku = product.pid || product._id?.toString() || "SKU";
-      
-      const variantSuffix = item.variant ? ` - ${item.variant}` : '';
-      const variantSkuSuffix = item.variant ? `-${item.variant.replace(/\s+/g, '')}` : '';
-
-      return {
-        name: baseName + variantSuffix,
-        sku: baseSku + variantSkuSuffix,
-        units: item.quantity,
-        selling_price: item.priceAtPurchase || product.price || 0,
-        discount: 0,
-        tax: 0,
-        hsn: product.hsn_code || "33049910",
-      };
-    });
+    const shiprocketItems = mapShiprocketOrderItems(order);
 
     // ── Address normalisation ─────────────────────────────────────────────────
     // Domestic: Indian couriers demand exactly 6 digits and a 10-digit local number,
@@ -443,7 +448,7 @@ export const pushOrderToShiprocket = async (order, opts = {}) => {
     let totalWeightGrams = 0;
     order.items.forEach(item => {
       const p = item.product || {};
-      const itemWeightG = p.product_weight_g || (p.product_weight_ml ? p.product_weight_ml * 1.05 : 200); 
+      const { weight_g: itemWeightG } = getEffectiveUnitPrice(p, item.variant);
       totalWeightGrams += itemWeightG * item.quantity;
     });
     const totalWeight = Math.max(0.5, totalWeightGrams / 1000);
@@ -568,18 +573,7 @@ export const createShiprocketReturn = async (order, reason) => {
     const token = await getShiprocketToken();
     const shippingDetails = order.shippingDetails;
 
-    const shiprocketItems = order.items.map(item => {
-      const product = item.product || {};
-      return {
-        name: product.name || "Product",
-        sku: product.pid || product._id?.toString() || "SKU",
-        units: item.quantity,
-        selling_price: item.priceAtPurchase || product.price || 0,
-        discount: 0,
-        tax: 0,
-        hsn: product.hsn_code || "33049910",
-      };
-    });
+    const shiprocketItems = mapShiprocketOrderItems(order);
 
     const safePhone = (shippingDetails.phone || "").replace(/\D/g, "");
     const finalPhone = safePhone.length >= 10 ? safePhone.slice(-10) : "9999999999";
@@ -593,7 +587,7 @@ export const createShiprocketReturn = async (order, reason) => {
     let totalWeightGrams = 0;
     order.items.forEach(item => {
       const p = item.product || {};
-      const itemWeightG = p.product_weight_g || (p.product_weight_ml ? p.product_weight_ml * 1.05 : 200); 
+      const { weight_g: itemWeightG } = getEffectiveUnitPrice(p, item.variant);
       totalWeightGrams += itemWeightG * item.quantity;
     });
     const totalWeight = Math.max(0.5, totalWeightGrams / 1000);

@@ -8,6 +8,7 @@ import { formatCurrency } from '../utils/currencies';
 import { useSEO } from '../hooks/useSEO';
 import { productImage } from '../utils/productImage';
 import { trackMetaPurchase } from '../utils/metaPixel';
+import { getVariantDisplayImage, getVariantFieldLabel } from '../utils/productVariants';
 
 const CONFIRMATION_STATE_KEY = 'bodilicious_confirmation_state';
 
@@ -338,14 +339,16 @@ export default function ConfirmationPage() {
                             <h3 className="font-sans text-xs tracking-widest uppercase text-gray-400 mb-4">Items Ordered</h3>
 
                             <div className="space-y-4 max-h-60 overflow-y-auto pr-2 mb-6">
-                                {order.items.map((item, idx) => (
+                                {order.items.map((item, idx) => {
+                                    const itemImage = getVariantDisplayImage(item.product, item.variant);
+                                    return (
                                     <div key={idx} className="flex justify-between items-center bg-white p-3 border border-silk/30 shadow-sm">
                                         <div className="flex items-center gap-3">
                                             <div className="w-10 h-10 bg-silk-light shrink-0">
-                                                {item.product?.images?.[0] && (
+                                                {itemImage && (
                                                     <img
                                                       loading="lazy"
-                                                      src={productImage(item.product.images[0], 'thumb')}
+                                                      src={productImage(itemImage, 'thumb')}
                                                       alt=""
                                                       className="w-full h-full object-contain p-1 mix-blend-multiply"
                                                     />
@@ -353,12 +356,16 @@ export default function ConfirmationPage() {
                                             </div>
                                             <div>
                                                 <p className="font-serif text-sm text-dark-red line-clamp-1">{item.product?.name || 'Product'}</p>
+                                                {item.variant && (
+                                                    <p className="font-sans text-[10px] text-dark-red/70 uppercase tracking-wider">{getVariantFieldLabel(item.product)}: {item.variant}</p>
+                                                )}
                                                 <p className="font-sans text-xs text-gray-500">Qty: {item.quantity}</p>
                                             </div>
                                         </div>
-                                        <p className="font-sans text-sm font-semibold">{formatCurrency(item.priceAtPurchase * item.quantity * ((order.currency && order.currency !== 'INR' && order.exchangeRate) ? order.exchangeRate : 1), order.currency)}</p>
+                                        <p className="font-sans text-sm font-semibold tabular-nums">{formatCurrency(item.priceAtPurchase * item.quantity * ((order.currency && order.currency !== 'INR' && order.exchangeRate) ? order.exchangeRate : 1), order.currency)}</p>
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
 
                             <div className="border-t border-silk pt-4 space-y-2">

@@ -18,6 +18,12 @@ import { toRazorpayMinorUnits, fromRazorpayMinorUnits } from "../utils/currencie
 import { fetchProductMaps, resolveProduct } from "../utils/productLookup.js";
 import { safeEqual } from "../utils/signing.js";
 import { validateCouponAtCheckout, claimCouponUsage, releaseCouponUsage } from "../coupons/controller.js";
+import {
+  getEffectiveUnitPrice,
+  getEffectiveVariantStock,
+  deductOrderItemsStock,
+  restoreOrderItemsStock,
+} from "../utils/productVariants.js";
 
 
 // Internal/admin fields a customer must never receive.
@@ -86,13 +92,7 @@ export const handleOrderCancellationSideEffects = async (order) => {
       );
       if (claimedOrder) {
         try {
-          const bulkOps = order.items.map(item => ({
-            updateOne: {
-              filter: { _id: item.product },
-              update: { $inc: { stock: item.quantity } },
-            },
-          }));
-          await Product.bulkWrite(bulkOps);
+          await restoreOrderItemsStock(order.items);
           order.isStockRestored = true;
         } catch (stockErr) {
           console.error("Failed to restore stock after cancellation:", stockErr.message);
@@ -199,9 +199,10 @@ export const createOrder = async (req, res) => {
         const id = item.productId || item.pid;
         if (!id) throw new Error("Invalid item ID");
         
-        const key = `${id}:${item.variant || ''}`;
+        const normVariant = typeof item.variant === "string" ? item.variant.trim() : "";
+        const key = `${id}:${normVariant.toLowerCase()}`;
         
-        if (!mergedItemsMap[key]) mergedItemsMap[key] = { ...item, quantity: 0 };
+        if (!mergedItemsMap[key]) mergedItemsMap[key] = { ...item, variant: normVariant || null, quantity: 0 };
         mergedItemsMap[key].quantity += item.quantity;
     }
     const mergedItems = Object.values(mergedItemsMap);
@@ -244,20 +245,25 @@ export const createOrder = async (req, res) => {
         throw new Error(`${product.name} is no longer available. Please remove it from your cart.`);
       }
 
-      if (product.stock < item.quantity) {
-        throw new Error(`Insufficient stock for ${product.name}`);
+      if ((product.variantOptions?.length > 0 || product.variants?.length > 0) && !item.variant) {
+        throw new Error(`Please select an option for ${product.name}`);
       }
 
-      totalAmount += product.price * item.quantity;
+      const availableStock = getEffectiveVariantStock(product, item.variant || null);
+      if (availableStock < item.quantity) {
+        throw new Error(`Insufficient stock for ${product.name}${item.variant ? ` (${item.variant})` : ""}`);
+      }
 
-      const itemWeightG = product.product_weight_g || (product.product_weight_ml ? product.product_weight_ml * 1.05 : 200); // Base estimate if no weight is found
+      const { price: unitPrice, weight_g: itemWeightG, option: matchedOpt } = getEffectiveUnitPrice(product, item.variant || null);
+      totalAmount += unitPrice * item.quantity;
+
       totalWeightGrams += itemWeightG * item.quantity;
 
       orderItems.push({
         product: product._id,
         quantity: item.quantity,
-        priceAtPurchase: product.price,
-        variant: item.variant || null,
+        priceAtPurchase: unitPrice,
+        variant: matchedOpt ? matchedOpt.name : (item.variant || null),
       });
     }
 
@@ -343,17 +349,8 @@ export const createOrder = async (req, res) => {
         }
     }
 
-    // Deduct stock atomically to prevent overselling
-    const bulkOps = orderItems.map(item => ({
-        updateOne: {
-            filter: { _id: item.product, stock: { $gte: item.quantity } },
-            update: { $inc: { stock: -item.quantity } }
-        }
-    }));
-    const bulkResult = await Product.bulkWrite(bulkOps, { session });
-    if (bulkResult.modifiedCount !== orderItems.length) {
-        throw new Error("Insufficient stock for one or more items. Another customer may have just purchased the last unit.");
-    }
+    // Deduct stock atomically to prevent overselling (supports per-variant & linked bundle stock)
+    await deductOrderItemsStock(orderItems, { session, productMap: codMapById });
 
     const finalPaymentMethod = paymentMethod || "cod";
     
@@ -888,9 +885,7 @@ export const shiprocketWebhook = async (req, res) => {
         );
         if (claimedOrder) {
           try {
-            await Product.bulkWrite(order.items.map(item => ({
-              updateOne: { filter: { _id: item.product }, update: { $inc: { stock: item.quantity } } },
-            })));
+            await restoreOrderItemsStock(order.items);
             console.log(`[Shiprocket Webhook] Restored stock for order ${order._id}`);
           } catch (stockErr) {
             console.error("Failed to restore stock on webhook:", stockErr.message);
@@ -1411,4 +1406,4 @@ export const addOrderComment = async (req, res) => {
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
-};
+};

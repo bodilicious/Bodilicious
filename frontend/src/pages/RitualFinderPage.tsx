@@ -6,6 +6,7 @@ import { Product, Page } from '../types';
 import toast from 'react-hot-toast';
 import { useSEO } from '../hooks/useSEO';
 import { productImage } from '../utils/productImage';
+import { getVariantUnitPrice, getProductPriceRange } from '../utils/productVariants';
 
 import {
     FocusArea, SkinType, Concern, Goal, QuizState, RoutineTime,
@@ -653,14 +654,21 @@ export default function RitualFinderPage() {
         return steps;
     }, [answers, products, step]);
 
-    const totalPrice = useMemo(() => recommendedRoutine.reduce((s, r) => s + (r.product.price || 0), 0), [recommendedRoutine]);
+    const totalPrice = useMemo(() => recommendedRoutine.reduce((s, r) => {
+        const defaultVariant = r.product.variantOptions?.length
+            ? r.product.variantOptions[0].name
+            : (r.product.variants?.length ? r.product.variants[0] : null);
+        return s + getVariantUnitPrice(r.product, defaultVariant).price;
+    }, 0), [recommendedRoutine]);
     const comboPrice = useMemo(() => Math.round(totalPrice * (1 - COMBO_DISCOUNT_PERCENT / 100)), [totalPrice]);
 
     const handleAddFullRitual = () => {
         logRitualEvent('placed_order'); // Event though it is just add to cart, it marks intent
         recommendedRoutine.forEach((r, idx) => {
             const isLast = idx === recommendedRoutine.length - 1;
-            const defaultVariant = r.product.variants && r.product.variants.length > 0 ? r.product.variants[0] : null;
+            const defaultVariant = r.product.variantOptions?.length
+                ? r.product.variantOptions[0].name
+                : (r.product.variants && r.product.variants.length > 0 ? r.product.variants[0] : null);
             addToCart(r.product, 1, !isLast, defaultVariant);
         });
         toast.success(`✨ ${recommendedRoutine.length} products added to your bag!`);
@@ -855,7 +863,14 @@ export default function RitualFinderPage() {
                                                 <h3 className="text-xl font-serif text-dark-red mb-1">{stepItem.product.name}</h3>
                                                 <p className="text-sm font-sans text-grey-beige line-clamp-2 italic mb-3">"{stepItem.reason}"</p>
                                                 <div className="flex items-center justify-between">
-                                                    <span className="text-dark-red font-bold">₹{stepItem.product.price}</span>
+                                                    {(() => {
+                                                        const range = getProductPriceRange(stepItem.product);
+                                                        return (
+                                                            <span className="text-dark-red font-bold tabular-nums">
+                                                                {range.hasRange ? `₹${range.minPrice} – ₹${range.maxPrice}` : `₹${stepItem.product.price}`}
+                                                            </span>
+                                                        );
+                                                    })()}
                                                     <button onClick={() => navigateTo('product', stepItem.product.pid)} className="text-xs uppercase tracking-tighter font-semibold text-ruby-red hover:underline">View Product →</button>
                                                 </div>
                                             </div>

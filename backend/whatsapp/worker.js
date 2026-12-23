@@ -282,6 +282,11 @@ const processJob = async (job) => {
 };
 
 export const startWhatsAppWorker = () => {
+  if (!process.env.REDIS_URL) {
+    console.warn("[WhatsApp Worker] REDIS_URL not set. Worker not started.");
+    return null;
+  }
+
   const worker = new Worker("whatsappQueue", processJob, { 
     connection,
     concurrency: 1, // Reduced from 5 to 1 to prevent starving the Express HTTP Event Loop
@@ -296,6 +301,10 @@ export const startWhatsAppWorker = () => {
 
   worker.on("failed", (job, err) => {
     console.error(`[WhatsApp Worker] Job ${job.id} failed with error: ${err.message}`);
+  });
+
+  worker.on("error", (err) => {
+    console.error(`[WhatsApp Worker] Redis/worker error: ${err.message}`);
   });
 
   console.log("[WhatsApp Worker] Started listening to whatsappQueue...");

@@ -9,6 +9,13 @@ import { getCountryNameFromIso } from '../utils/countries';
 import { formatCurrency } from '../utils/currencies';
 import { productImage } from '../utils/productImage';
 import { trackMetaInitiateCheckout } from '../utils/metaPixel';
+import {
+  resolveVariantOption,
+  getVariantUnitPrice,
+  getVariantDisplayImage,
+  getMaxAllowedCartQty,
+  getVariantFieldLabel,
+} from '../utils/productVariants';
 
 export default function CartPage() {
   useSEO({
@@ -103,6 +110,7 @@ export default function CartPage() {
       productId: item.product?._id || item.product,
       pid: item.product?.pid,
       quantity: item.quantity,
+      variant: item.variant || null,
     }));
 
     fetchShippingQuote(itemsForQuote, { country: previewCountry }, appliedCoupon || undefined)
@@ -171,6 +179,7 @@ export default function CartPage() {
         productId: item.product?._id || item.product,
         pid: item.product?.pid,
         quantity: item.quantity,
+        variant: item.variant || null,
       }));
       const data = await fetchShippingQuote(itemsForQuote, { country: previewCountry }, couponInput.trim());
       setQuoteData({
@@ -233,7 +242,12 @@ export default function CartPage() {
                 ✨ {user.welcomeOffer.message} ✨
               </div>
             )}
-            {validCartItems.map(item => (
+            {validCartItems.map(item => {
+              const selectedOpt = resolveVariantOption(item.product, item.variant);
+              const unitPricing = getVariantUnitPrice(item.product, item.variant);
+              const itemImage = getVariantDisplayImage(item.product, item.variant);
+              const maxStock = getMaxAllowedCartQty(item.product, item.variant, validCartItems);
+              return (
               <div key={`${item.product.pid}-${item.variant || ''}`} className="flex gap-5 py-6">
                 <button
                   onClick={() => navigateTo('product', item.product.pid)}
@@ -241,7 +255,7 @@ export default function CartPage() {
                 >
                   <img
                     loading="lazy"
-                    src={productImage(item.product.images?.[0], 'thumb')}
+                    src={productImage(itemImage, 'thumb')}
                     alt={item.product.name}
                     className="w-full h-full object-contain p-1 mix-blend-multiply"
                   />
@@ -263,23 +277,28 @@ export default function CartPage() {
                       <h3 className="font-serif text-dark-red text-base">{item.product.name}</h3>
                       {item.variant && (
                         <p className="font-sans text-xs text-dark-red/70 mt-1 uppercase tracking-wider">
-                          Shade: {item.variant}
+                          {getVariantFieldLabel(item.product)}: {item.variant}
+                        </p>
+                      )}
+                      {selectedOpt?.isBundle && selectedOpt.bundleItems && selectedOpt.bundleItems.length > 0 && (
+                        <p className="font-sans text-[11px] text-ruby-red/85 mt-0.5">
+                          Includes: {selectedOpt.bundleItems.join(' + ')}
                         </p>
                       )}
                     </div>
-                    <span className="font-sans font-semibold text-dark-red whitespace-nowrap">
-                      {formatPrice(item.product.price * item.quantity)}
+                    <span className="font-sans font-semibold text-dark-red whitespace-nowrap tabular-nums">
+                      {formatPrice(unitPricing.price * item.quantity)}
                       {userCurrency === 'USD' && <span className="text-xs ml-0.5 opacity-60">*</span>}
                     </span>
                   </div>
 
                   <p className="font-sans text-grey-beige text-xs mt-1 mb-4 tabular-nums">
-                    {item.product.original_price && item.product.original_price > item.product.price ? (
+                    {unitPricing.original_price && unitPricing.original_price > unitPricing.price ? (
                       <span className="line-through text-stone-500 mr-1">
-                        {formatPrice(item.product.original_price)}
+                        {formatPrice(unitPricing.original_price)}
                       </span>
                     ) : null}
-                    {formatPrice(item.product.price)} each
+                    {formatPrice(unitPricing.price)} {selectedOpt?.isBundle ? 'per bundle' : 'each'}
                   </p>
 
                   <div className="flex items-center justify-between">
@@ -294,13 +313,13 @@ export default function CartPage() {
                       >
                         <Minus size={12} />
                       </button>
-                      <span className="w-8 text-center font-sans text-dark-red text-sm">
+                      <span className="w-8 text-center font-sans text-dark-red text-sm tabular-nums">
                         {item.quantity}
                       </span>
                       <button
                         onClick={() => updateQuantity(item.product.pid, item.quantity + 1, item.variant)}
-                        disabled={typeof item.product.stock === 'number' && item.quantity >= item.product.stock}
-                        title={typeof item.product.stock === 'number' && item.quantity >= item.product.stock ? `Only ${item.product.stock} in stock` : undefined}
+                        disabled={item.quantity >= maxStock}
+                        title={item.quantity >= maxStock ? `Only ${maxStock} in stock` : undefined}
                         className="w-8 h-8 flex items-center justify-center text-dark-red hover:bg-silk-light disabled:opacity-30 disabled:cursor-not-allowed"
                       >
                         <Plus size={12} />
@@ -315,7 +334,8 @@ export default function CartPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <div>
@@ -438,7 +458,8 @@ export default function CartPage() {
                       items: validCartItems.map((i: any) => ({
                         item_id: i.product?.pid,
                         item_name: i.product?.name,
-                        price: i.product?.price,
+                        item_variant: i.variant || undefined,
+                        price: getVariantUnitPrice(i.product, i.variant).price,
                         quantity: i.quantity
                       }))
                     });

@@ -180,6 +180,29 @@ const productSchema = new mongoose.Schema(
     reviews: { type: [reviewSchema], default: [] },
 
     variants: { type: [String], default: [] },
+    variantLabel: { type: String, trim: true, default: "" },
+    variantOptions: {
+      type: [
+        new mongoose.Schema(
+          {
+            name: { type: String, required: true, trim: true },
+            skuSuffix: { type: String, trim: true, default: "" },
+            price: { type: Number, required: true, min: 0 },
+            original_price: { type: Number, min: 0, default: null },
+            image: { type: String, trim: true, default: "" },
+            stock: { type: Number, default: 0, min: 0 },
+            subtitle: { type: String, trim: true, default: "" },
+            badge: { type: String, trim: true, default: "" },
+            swatchColor: { type: String, trim: true, default: "" },
+            isBundle: { type: Boolean, default: false },
+            bundleItems: { type: [String], default: [] },
+            weight_g: { type: Number, min: 0, default: null },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
 
     isActive: { type: Boolean, default: true },
     lowStockThreshold: { type: Number, default: 5 },

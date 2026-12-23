@@ -23,6 +23,21 @@ export interface SeoKeywords {
   secondary?: string[];
 }
 
+export interface VariantOption {
+  name: string;
+  skuSuffix?: string;
+  price: number;
+  original_price?: number | null;
+  image?: string;
+  stock?: number;
+  subtitle?: string;
+  badge?: string;
+  swatchColor?: string;
+  isBundle?: boolean;
+  bundleItems?: string[];
+  weight_g?: number | null;
+}
+
 export interface Product {
   _id?: string;
   pid: string;
@@ -78,6 +93,8 @@ export interface Product {
   is_active_based?: boolean;
   seo_keywords?: SeoKeywords | string; // keeping string for backwards compatibility during transition
   variants?: string[];
+  variantLabel?: string;
+  variantOptions?: VariantOption[];
   amazon_link?: string;
   createdAt?: string;
 }

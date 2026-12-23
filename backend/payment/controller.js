@@ -19,6 +19,13 @@ import { fetchProductMaps, resolveProduct } from "../utils/productLookup.js";
 import { validateCouponAtCheckout, claimCouponUsage } from "../coupons/controller.js";
 import { CouponUse } from "../coupons/models.js";
 import { sign as signInternal, verify as verifyInternal, safeEqual } from "../utils/signing.js";
+import {
+    getEffectiveUnitPrice,
+    getEffectiveVariantStock,
+    validateCartItemsStock,
+    deductOrderItemsStock,
+    restoreOrderItemsStock,
+} from "../utils/productVariants.js";
 
 /* =========================================================
    PERMANENT ERROR — throw this inside processPaidOrder for errors
@@ -110,14 +117,9 @@ export const processPaidOrder = async (orderId, paymentId, signature, req) => {
 
         // ── Re-deduct stock if it was restored by a previous failed payment ──
         if (order.isStockRestored) {
-            const bulkOps = order.items.map(item => ({
-                updateOne: {
-                    filter: { _id: item.product, stock: { $gte: item.quantity } },
-                    update: { $inc: { stock: -item.quantity } }
-                }
-            }));
-            const bulkResult = await Product.bulkWrite(bulkOps, { session });
-            if (bulkResult.modifiedCount !== order.items.length) {
+            try {
+                await deductOrderItemsStock(order.items, { session });
+            } catch (stockErr) {
                 await NotificationService.emit({
                     title: "CRITICAL: Stock Missing for Paid Order",
                     body: `Order ${order._id.toString().slice(-6).toUpperCase()} was paid after a retry, but stock is no longer available. Immediate manual refund or inventory adjustment required.`,
@@ -136,11 +138,11 @@ export const processPaidOrder = async (orderId, paymentId, signature, req) => {
         let totalWeightGrams = 0;
         {
             const productIds = order.items.map(i => i.product);
-            const weightProducts = await Product.find({ _id: { $in: productIds } }).select("product_weight_g product_weight_ml").lean();
+            const weightProducts = await Product.find({ _id: { $in: productIds } }).select("product_weight_g product_weight_ml variantOptions").lean();
             const weightMap = Object.fromEntries(weightProducts.map(p => [p._id.toString(), p]));
             for (const orderItem of order.items) {
                 const p = weightMap[orderItem.product.toString()];
-                const itemWeightG = p?.product_weight_g || (p?.product_weight_ml ? p.product_weight_ml * 1.05 : 200);
+                const { weight_g: itemWeightG } = getEffectiveUnitPrice(p, orderItem.variant);
                 totalWeightGrams += itemWeightG * orderItem.quantity;
             }
         }
@@ -375,8 +377,9 @@ export const getOrderQuote = async (req, res) => {
             const id = item.productId || item.pid;
             if (!id) return res.status(400).json({ success: false, message: "Invalid item ID" });
             
-            const key = `${id}:${item.variant || ''}`;
-            if (!mergedItemsMap[key]) mergedItemsMap[key] = { ...item, quantity: 0 };
+            const normVariant = typeof item.variant === "string" ? item.variant.trim() : "";
+            const key = `${id}:${normVariant.toLowerCase()}`;
+            if (!mergedItemsMap[key]) mergedItemsMap[key] = { ...item, variant: normVariant || null, quantity: 0 };
             mergedItemsMap[key].quantity += item.quantity;
         }
         const mergedItems = Object.values(mergedItemsMap);
@@ -422,12 +425,21 @@ export const getOrderQuote = async (req, res) => {
             if (product.isActive === false) {
                 return res.status(400).json({ success: false, message: `${product.name} is no longer available. Please remove it from your cart.` });
             }
-            if (product.stock < item.quantity) {
-                return res.status(400).json({ success: false, message: `Insufficient stock for ${product.name}` });
+            if ((product.variantOptions?.length > 0 || product.variants?.length > 0) && !item.variant) {
+                return res.status(400).json({ success: false, message: `Please select an option for ${product.name}` });
             }
-            totalAmount += product.price * item.quantity;
-            const itemWeightG = product.product_weight_g || (product.product_weight_ml ? product.product_weight_ml * 1.05 : 200);
+            const availableStock = getEffectiveVariantStock(product, item.variant || null);
+            if (availableStock < item.quantity) {
+                return res.status(400).json({ success: false, message: `Insufficient stock for ${product.name}${item.variant ? ` (${item.variant})` : ""}` });
+            }
+            const { price: unitPrice, weight_g: itemWeightG } = getEffectiveUnitPrice(product, item.variant || null);
+            totalAmount += unitPrice * item.quantity;
             totalWeightGrams += itemWeightG * item.quantity;
+        }
+
+        const combinedStockError = validateCartItemsStock(mergedItems, { mapById: productMapById, mapByPid: productMapByPid }, resolveProduct);
+        if (combinedStockError) {
+            return res.status(400).json({ success: false, message: combinedStockError });
         }
 
         // Build serverCartItems in the canonical shape used by validateCouponAtCheckout
@@ -435,7 +447,8 @@ export const getOrderQuote = async (req, res) => {
         // so prices are authoritative — client-supplied prices are never used.
         const serverCartItems = mergedItems.map(item => {
             const product = resolveProduct(item, productMapById, productMapByPid);
-            return { product: product._id, priceAtPurchase: product.price, quantity: item.quantity };
+            const { price: unitPrice } = getEffectiveUnitPrice(product, item.variant || null);
+            return { product: product._id, priceAtPurchase: unitPrice, quantity: item.quantity };
         });
 
         const shippingCost = await calculateShippingCost({
@@ -577,6 +590,8 @@ export const getOrderQuote = async (req, res) => {
                     original_price: p.original_price ?? null,
                     stock: p.stock,
                     name: p.name,
+                    variantLabel: p.variantLabel || '',
+                    variantOptions: Array.isArray(p.variantOptions) ? p.variantOptions : [],
                 };
             }
         }
@@ -669,8 +684,9 @@ export const initRazorpayOrder = async (req, res) => {
             const id = item.productId || item.pid;
             if (!id) return res.status(400).json({ success: false, message: "Invalid item ID" });
             
-            const key = `${id}:${item.variant || ''}`;
-            if (!mergedItemsMap[key]) mergedItemsMap[key] = { ...item, quantity: 0 };
+            const normVariant = typeof item.variant === "string" ? item.variant.trim() : "";
+            const key = `${id}:${normVariant.toLowerCase()}`;
+            if (!mergedItemsMap[key]) mergedItemsMap[key] = { ...item, variant: normVariant || null, quantity: 0 };
             mergedItemsMap[key].quantity += item.quantity;
         }
         const mergedItems = Object.values(mergedItemsMap);
@@ -696,19 +712,28 @@ export const initRazorpayOrder = async (req, res) => {
             if (product.isActive === false) {
                 return res.status(400).json({ success: false, message: `${product.name} is no longer available. Please remove it from your cart.` });
             }
-            if (product.stock < item.quantity) {
-                return res.status(400).json({ success: false, message: `Insufficient stock for ${product.name}` });
+            if ((product.variantOptions?.length > 0 || product.variants?.length > 0) && !item.variant) {
+                return res.status(400).json({ success: false, message: `Please select an option for ${product.name}` });
             }
-            subtotal += product.price * item.quantity;
-            const itemWeightG = product.product_weight_g || (product.product_weight_ml ? product.product_weight_ml * 1.05 : 200);
+            const availableStock = getEffectiveVariantStock(product, item.variant || null);
+            if (availableStock < item.quantity) {
+                return res.status(400).json({ success: false, message: `Insufficient stock for ${product.name}${item.variant ? ` (${item.variant})` : ""}` });
+            }
+            const { price: unitPrice, weight_g: itemWeightG, option: matchedOpt } = getEffectiveUnitPrice(product, item.variant || null);
+            subtotal += unitPrice * item.quantity;
             totalWeightGrams += itemWeightG * item.quantity;
 
             orderItems.push({
                 product: product._id,
                 quantity: item.quantity,
-                priceAtPurchase: product.price,
-                variant: item.variant || null,
+                priceAtPurchase: unitPrice,
+                variant: matchedOpt ? matchedOpt.name : (item.variant || null),
             });
+        }
+
+        const combinedStockError = validateCartItemsStock(mergedItems, { mapById: initMapById, mapByPid: initMapByPid }, resolveProduct);
+        if (combinedStockError) {
+            return res.status(409).json({ success: false, message: combinedStockError });
         }
 
         // Full Pricing Re-validation (Fix for #1)
@@ -836,17 +861,8 @@ export const initRazorpayOrder = async (req, res) => {
                 }
             }
 
-            // Deduct stock immediately
-            const bulkOps = orderItems.map(item => ({
-                updateOne: {
-                    filter: { _id: item.product, stock: { $gte: item.quantity } },
-                    update: { $inc: { stock: -item.quantity } }
-                }
-            }));
-            const bulkResult = await Product.bulkWrite(bulkOps, { session });
-            if (bulkResult.modifiedCount !== orderItems.length) {
-                throw new Error("Insufficient stock for one or more items. Another customer may have just purchased the last unit.");
-            }
+            // Deduct stock immediately (supports per-variant & linked bundle stock)
+            await deductOrderItemsStock(orderItems, { session, productMap: initMapById });
 
             // 🚀 CREATE DB ORDER AS PENDING (Draft Order)
             const [newOrder] = await Order.create([{
@@ -1294,10 +1310,7 @@ export const razorpayWebhook = async (req, res) => {
 
             if (failedOrder && failedOrder.items?.length > 0) {
                 try {
-                    const restoreOps = failedOrder.items.map(item => ({
-                        updateOne: { filter: { _id: item.product }, update: { $inc: { stock: item.quantity } } }
-                    }));
-                    await Product.bulkWrite(restoreOps);
+                    await restoreOrderItemsStock(failedOrder.items);
                     console.log(`[Webhook] Restored stock for payment.failed order ${failedOrder._id}`);
                 } catch (stockErr) {
                     console.error("[Webhook] Failed to restore stock on payment.failed:", stockErr.message);
@@ -1419,10 +1432,7 @@ export const razorpayWebhook = async (req, res) => {
 
                         if (claimedOrder) {
                             try {
-                                const bulkOps = order.items.map(item => ({
-                                    updateOne: { filter: { _id: item.product }, update: { $inc: { stock: item.quantity } } },
-                                }));
-                                await Product.bulkWrite(bulkOps);
+                                await restoreOrderItemsStock(order.items);
                                 order.isStockRestored = true;
                             } catch (stockErr) {
                                 console.error("Webhook cancel: Failed to restore stock:", stockErr.message);

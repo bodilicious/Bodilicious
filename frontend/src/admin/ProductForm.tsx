@@ -214,6 +214,21 @@ const defaultFormData = {
   seo_keywords: { primary: [] as string[], secondary: [] as string[] },
   seo_title: '', seo_description: '', seo_h1: '', seo_image_alt: '',
   variants: [] as string[],
+  variantLabel: '',
+  variantOptions: [] as {
+    name: string;
+    skuSuffix?: string;
+    price: number | string;
+    original_price?: number | string | null;
+    image?: string;
+    stock: number | string;
+    subtitle?: string;
+    badge?: string;
+    swatchColor?: string;
+    isBundle?: boolean;
+    bundleItems?: string[];
+    weight_g?: number | string | null;
+  }[],
   seo_h2: [] as string[],
   faqs: [] as { question: string; answer: string }[],
   usage: { time: '', frequency: '', routine_step: '' },
@@ -286,6 +301,14 @@ const ProductForm: React.FC = () => {
             seo_h1: data.data.seo_h1 ?? '',
             seo_image_alt: data.data.seo_image_alt ?? '',
             variants: Array.isArray(data.data.variants) ? data.data.variants : [],
+            variantLabel: data.data.variantLabel ?? '',
+            variantOptions: Array.isArray(data.data.variantOptions) ? data.data.variantOptions.map((opt: any) => ({
+              ...opt,
+              original_price: (opt.original_price && opt.original_price > 0) ? opt.original_price : '',
+              weight_g: (opt.weight_g && opt.weight_g > 0) ? opt.weight_g : '',
+              stock: opt.stock ?? 0,
+              bundleItems: Array.isArray(opt.bundleItems) ? opt.bundleItems : [],
+            })) : [],
             original_price: (data.data.original_price && data.data.original_price > 0) ? data.data.original_price : '',
             usage: { ...prev.usage, ...data.data.usage }
           }));
@@ -389,6 +412,35 @@ const ProductForm: React.FC = () => {
         errs.push('Original price (crossed-out) must be greater than the selling price');
       }
     }
+    if (Array.isArray(formData.variantOptions) && formData.variantOptions.length > 0) {
+      const seenOpt = new Set<string>();
+      for (const [idx, opt] of formData.variantOptions.entries()) {
+        const optName = (opt.name || '').trim();
+        if (!optName) {
+          errs.push(`Option #${idx + 1} needs a name`);
+          continue;
+        }
+        const lower = optName.toLowerCase();
+        if (seenOpt.has(lower)) {
+          errs.push(`Duplicate option name "${optName}"`);
+        }
+        seenOpt.add(lower);
+        const optPrice = Number(opt.price);
+        if (opt.price === '' || isNaN(optPrice) || optPrice <= 0) {
+          errs.push(`Option "${optName}" must have a price greater than 0`);
+        }
+        if (opt.original_price !== '' && opt.original_price !== undefined && opt.original_price !== null) {
+          const optOrig = Number(opt.original_price);
+          if (isNaN(optOrig) || optOrig <= optPrice) {
+            errs.push(`Original price (MRP) for "${optName}" must be greater than its selling price`);
+          }
+        }
+        const optStock = Number(opt.stock === '' ? 0 : opt.stock);
+        if (!Number.isInteger(optStock) || optStock < 0) {
+          errs.push(`Stock for "${optName}" must be a non-negative whole number`);
+        }
+      }
+    }
     return errs;
   };
 
@@ -440,7 +492,30 @@ const ProductForm: React.FC = () => {
     }
 
     // Unchanged stock isn't sent — see loadedStockRef.
-    if (isEditMode && loadedStockRef.current !== null && payload.stock === loadedStockRef.current) {
+    if (Array.isArray(payload.variantOptions) && payload.variantOptions.length > 0) {
+      payload.variantOptions = payload.variantOptions.map((opt: any) => ({
+        name: String(opt.name || '').trim(),
+        skuSuffix: String(opt.skuSuffix || '').trim(),
+        price: Number(opt.price),
+        original_price: opt.original_price !== '' && opt.original_price != null && Number(opt.original_price) > 0
+          ? Number(opt.original_price)
+          : null,
+        image: String(opt.image || '').trim(),
+        stock: Math.max(0, Math.floor(Number(opt.stock || 0))),
+        subtitle: String(opt.subtitle || '').trim(),
+        badge: String(opt.badge || '').trim(),
+        swatchColor: String(opt.swatchColor || '').trim(),
+        isBundle: Boolean(opt.isBundle),
+        bundleItems: Boolean(opt.isBundle) && Array.isArray(opt.bundleItems) ? opt.bundleItems : [],
+        weight_g: opt.weight_g !== '' && opt.weight_g != null && Number(opt.weight_g) > 0
+          ? Number(opt.weight_g)
+          : null,
+      }));
+      payload.variants = payload.variantOptions.map((o: any) => o.name);
+      const singles = payload.variantOptions.filter((o: any) => !(o.isBundle && o.bundleItems?.length > 0));
+      const stockSource = singles.length > 0 ? singles : payload.variantOptions;
+      payload.stock = stockSource.reduce((sum: number, o: any) => sum + (o.stock || 0), 0);
+    } else if (isEditMode && loadedStockRef.current !== null && payload.stock === loadedStockRef.current) {
       delete payload.stock;
     }
 
@@ -924,8 +999,316 @@ const ProductForm: React.FC = () => {
               />
             </div>
           </div>
-          <div className="mt-4">
-            <ArrayField label="Variants (e.g. shades, sizes)" value={formData.variants || []} onChange={v => setFormData(prev => ({ ...prev, variants: v }))} />
+          <div className="mt-6 pt-6 border-t border-gray-100 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-gray-800">Product Options, Flavours &amp; Combined Bundles</h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Sell multiple items (e.g. Watermelon, Apple, Strawberry) AND a combined set on this single product page — each with its own price, image, and stock.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({
+                  ...prev,
+                  variantOptions: [
+                    ...prev.variantOptions,
+                    {
+                      name: '',
+                      skuSuffix: '',
+                      price: prev.price || '',
+                      original_price: '',
+                      image: prev.images[0] || '',
+                      stock: 10,
+                      subtitle: '',
+                      badge: '',
+                      swatchColor: '',
+                      isBundle: false,
+                      bundleItems: [],
+                      weight_g: '',
+                    },
+                  ],
+                }))}
+                className="shrink-0 px-4 py-2 text-xs font-bold uppercase tracking-wider bg-dark-red text-white rounded-xl hover:bg-ruby-red transition-colors"
+              >
+                + Add Option / Bundle
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-2">
+                Option Selector Label
+              </label>
+              <input
+                type="text"
+                className="w-full md:w-1/2 p-3 bg-gray-50 border-none rounded-xl outline-none focus:ring-2 ring-dark-red/20 text-sm"
+                value={formData.variantLabel}
+                onChange={e => setFormData(prev => ({ ...prev, variantLabel: e.target.value }))}
+                placeholder="e.g. Choose Flavour / Pack (defaults to Select Option or Select Shade)"
+              />
+            </div>
+
+            {formData.variantOptions.length > 0 ? (
+              <div className="space-y-4">
+                {formData.variantOptions.map((opt, idx) => {
+                  const nonBundleNames = formData.variantOptions
+                    .filter((other, j) => j !== idx && !(other.isBundle && other.bundleItems && other.bundleItems.length > 0))
+                    .map(other => other.name.trim())
+                    .filter(Boolean);
+                  const linkedStock = opt.isBundle && opt.bundleItems && opt.bundleItems.length > 0
+                    ? Math.min(
+                        ...opt.bundleItems.map(itemName => {
+                          const found = formData.variantOptions.find(o => o.name.trim().toLowerCase() === itemName.toLowerCase());
+                          return Math.max(0, Number(found?.stock || 0));
+                        })
+                      )
+                    : null;
+
+                  return (
+                    <div key={idx} className="p-4 rounded-2xl bg-gray-50 border border-gray-200/70 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                          Option #{idx + 1} {opt.isBundle ? '· Combined Bundle' : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setFormData(prev => ({
+                            ...prev,
+                            variantOptions: prev.variantOptions.filter((_, j) => j !== idx),
+                          }))}
+                          className="text-xs font-bold text-red-500 hover:text-red-700 px-2 py-1 rounded hover:bg-red-50"
+                        >
+                          Remove
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div className="md:col-span-2">
+                          <label className="block text-xs font-bold text-gray-600 mb-1">Option Name *</label>
+                          <input
+                            type="text"
+                            className="w-full p-2.5 bg-white rounded-xl text-sm outline-none focus:ring-2 ring-dark-red/20"
+                            value={opt.name}
+                            placeholder="e.g. Watermelon or Complete Trio (All 3)"
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = { ...next[idx], name: e.target.value };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 mb-1">Price (₹) *</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            onWheel={e => e.currentTarget.blur()}
+                            className="w-full p-2.5 bg-white rounded-xl text-sm outline-none focus:ring-2 ring-dark-red/20"
+                            value={opt.price}
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = { ...next[idx], price: e.target.value };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 mb-1">MRP (₹, optional)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            onWheel={e => e.currentTarget.blur()}
+                            className="w-full p-2.5 bg-white rounded-xl text-sm outline-none focus:ring-2 ring-dark-red/20"
+                            value={opt.original_price ?? ''}
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = { ...next[idx], original_price: e.target.value };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 mb-1">
+                            Stock {linkedStock !== null ? `(Auto: ${linkedStock})` : '*'}
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            disabled={linkedStock !== null}
+                            onWheel={e => e.currentTarget.blur()}
+                            className="w-full p-2.5 bg-white rounded-xl text-sm outline-none focus:ring-2 ring-dark-red/20 disabled:opacity-60"
+                            value={linkedStock !== null ? linkedStock : opt.stock}
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = { ...next[idx], stock: e.target.value };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 mb-1">Weight (g, optional)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            onWheel={e => e.currentTarget.blur()}
+                            className="w-full p-2.5 bg-white rounded-xl text-sm outline-none focus:ring-2 ring-dark-red/20"
+                            value={opt.weight_g ?? ''}
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = { ...next[idx], weight_g: e.target.value };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 mb-1">Badge (optional)</label>
+                          <input
+                            type="text"
+                            className="w-full p-2.5 bg-white rounded-xl text-sm outline-none focus:ring-2 ring-dark-red/20"
+                            value={opt.badge ?? ''}
+                            placeholder="e.g. Best Value"
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = { ...next[idx], badge: e.target.value };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 mb-1">Swatch Hex (optional)</label>
+                          <input
+                            type="text"
+                            className="w-full p-2.5 bg-white rounded-xl text-sm outline-none focus:ring-2 ring-dark-red/20"
+                            value={opt.swatchColor ?? ''}
+                            placeholder="#E11D48"
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = { ...next[idx], swatchColor: e.target.value };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 mb-1">Subtitle (optional)</label>
+                          <input
+                            type="text"
+                            className="w-full p-2.5 bg-white rounded-xl text-sm outline-none focus:ring-2 ring-dark-red/20"
+                            value={opt.subtitle ?? ''}
+                            placeholder="e.g. Single Pocket Lip Balm or All 3 Balms + Gift Box"
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = { ...next[idx], subtitle: e.target.value };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-600 mb-1">Option Image URL</label>
+                          <input
+                            type="text"
+                            className="w-full p-2.5 bg-white rounded-xl text-sm outline-none focus:ring-2 ring-dark-red/20"
+                            value={opt.image ?? ''}
+                            placeholder="/products/..."
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = { ...next[idx], image: e.target.value };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                          {formData.images.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 mt-2">
+                              {formData.images.map((imgUrl, imgIdx) => (
+                                <button
+                                  key={imgUrl + imgIdx}
+                                  type="button"
+                                  onClick={() => setFormData(prev => {
+                                    const next = [...prev.variantOptions];
+                                    next[idx] = { ...next[idx], image: imgUrl };
+                                    return { ...prev, variantOptions: next };
+                                  })}
+                                  className={`w-10 h-10 rounded-lg border overflow-hidden ${
+                                    opt.image === imgUrl ? 'border-dark-red ring-2 ring-dark-red/30' : 'border-gray-200 opacity-70 hover:opacity-100'
+                                  }`}
+                                  title={`Use image #${imgIdx + 1}`}
+                                >
+                                  <img src={imgUrl.startsWith('assets/') ? `/${imgUrl}` : imgUrl} alt="" className="w-full h-full object-cover" />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-1">
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-gray-700">
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4 text-dark-red rounded"
+                            checked={Boolean(opt.isBundle)}
+                            onChange={e => setFormData(prev => {
+                              const next = [...prev.variantOptions];
+                              next[idx] = {
+                                ...next[idx],
+                                isBundle: e.target.checked,
+                                bundleItems: e.target.checked ? (next[idx].bundleItems || []) : [],
+                              };
+                              return { ...prev, variantOptions: next };
+                            })}
+                          />
+                          This option is a Combined Bundle (contains multiple items above)
+                        </label>
+
+                        {opt.isBundle && nonBundleNames.length > 0 && (
+                          <div className="mt-2 p-3 bg-white rounded-xl border border-gray-200/80">
+                            <p className="text-[11px] font-bold text-gray-600 mb-2">
+                              Optional: Link included items so buying this bundle deducts from their stock automatically (leave unchecked to track bundle stock separately):
+                            </p>
+                            <div className="flex flex-wrap gap-3">
+                              {nonBundleNames.map(compName => {
+                                const checked = (opt.bundleItems || []).includes(compName);
+                                return (
+                                  <label key={compName} className="inline-flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={e => setFormData(prev => {
+                                        const next = [...prev.variantOptions];
+                                        const curr = next[idx].bundleItems || [];
+                                        next[idx] = {
+                                          ...next[idx],
+                                          bundleItems: e.target.checked
+                                            ? [...curr, compName]
+                                            : curr.filter(n => n !== compName),
+                                        };
+                                        return { ...prev, variantOptions: next };
+                                      })}
+                                    />
+                                    {compName}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="mt-2">
+                <ArrayField label="Simple Variants (legacy shades/sizes without separate prices)" value={formData.variants || []} onChange={v => setFormData(prev => ({ ...prev, variants: v }))} />
+              </div>
+            )}
           </div>
         </section>
 

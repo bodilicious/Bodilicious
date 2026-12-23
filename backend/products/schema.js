@@ -75,6 +75,29 @@ const baseProductSchema = z
     seo_h1: z.string().max(200).optional(),
     seo_h2: z.array(z.string()).optional(),
     seo_image_alt: z.string().max(300).optional(),
+    variantLabel: z.string().max(100).optional(),
+    variantOptions: z
+      .array(
+        z.object({
+          name: z.string().min(1, "Option name cannot be empty").trim(),
+          skuSuffix: z.string().max(60).optional(),
+          price: z.number().min(0, "Option price must be non-negative"),
+          original_price: z.number().min(0).optional().nullable(),
+          image: z.string().optional(),
+          stock: z.number().int("Option stock must be an integer").min(0).optional(),
+          subtitle: z.string().max(200).optional(),
+          badge: z.string().max(60).optional(),
+          swatchColor: z.string().max(40).optional(),
+          isBundle: z.boolean().optional(),
+          bundleItems: z.array(z.string()).optional(),
+          weight_g: z.number().min(0).optional().nullable(),
+        })
+      )
+      .refine(
+        (items) => new Set(items.map((i) => i.name.trim().toLowerCase())).size === items.length,
+        "Option names must be unique"
+      )
+      .optional(),
 
     variants: z
       .array(z.string().min(1, "Variant names cannot be empty").trim())
