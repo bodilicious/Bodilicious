@@ -2,7 +2,9 @@ import mongoose from "mongoose";
 
 const heroSlideSchema = new mongoose.Schema({
   imageUrl: { type: String, default: '' },
-  imageAlt: { type: String, maxlength: 100, default: '' },
+  mobileImage: { type: String, default: '' },
+  imageAlt: { type: String, maxlength: 150, default: '' },
+  imageOnly: { type: Boolean, default: false },
   eyebrow: { type: String, maxlength: 200, default: '' },
   title: { type: String, maxlength: 80, default: '' },
   highlight: { type: String, maxlength: 80, default: '' },

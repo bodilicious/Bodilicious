@@ -2,11 +2,11 @@
  * Standalone, single-product seed script for the Bodilicious pH Lip Balm.
  * Touches ONLY `pid: "BD-PH-LIP"` — never modifies or deletes any other product.
  *
- * Usage (against any DB):
- *   MONGO_URI="<your-uri>" DB_NAME="<db-name>" node scripts/seed_christmas_lip_balms.js
+ * Usage (Windows CMD / PowerShell / macOS / Linux):
+ *   node scripts/seed_christmas_lip_balms.js --mongo-uri="<your-uri>" --db-name="<db-name>"
  *
  * Optional price/stock overrides:
- *   node scripts/seed_christmas_lip_balms.js --single-price=399 --bundle-price=999 --bundle-mrp=1197 --stock=25
+ *   node scripts/seed_christmas_lip_balms.js --mongo-uri="<your-uri>" --db-name="<db-name>" --single-price=399 --bundle-price=999 --bundle-mrp=1197 --stock=25
  *   Add --force-update to overwrite if BD-PH-LIP already exists.
  */
 import mongoose from "mongoose";
@@ -192,11 +192,11 @@ export function buildChristmasLipBalmProduct({
 }
 
 async function run() {
-  const MONGO_URI = process.env.MONGO_URI;
-  const DB_NAME = process.env.DB_NAME || "bodilicious";
+  const MONGO_URI = getArg("mongo-uri", process.env.MONGO_URI);
+  const DB_NAME = getArg("db-name", process.env.DB_NAME || "bodilicious");
 
   if (!MONGO_URI) {
-    console.error("ERROR: MONGO_URI is not set. Provide it via .env or environment variable.");
+    console.error("ERROR: MONGO_URI is not set. Pass --mongo-uri=\"...\" or set it in .env.");
     process.exit(1);
   }
 

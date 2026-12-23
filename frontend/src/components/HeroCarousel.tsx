@@ -7,6 +7,20 @@ import ImageUploadField from './ImageUploadField';
 
 const FALLBACK_SLIDES = [
   {
+    id: 's-christmas',
+    imageUrl: '/assets/hero_carousel_christmas.webp',
+    mobileImage: '/assets/hero_mobile_christmas.webp',
+    imageAlt: 'Bodilicious Christmas Fruit Lip Balm Collection — Watermelon, Red Apple, and Strawberry pH Lip Balms',
+    imageOnly: true,
+    eyebrow: 'Christmas Fruit Lip Balm Collection',
+    title: 'Sweet as the frost.',
+    highlight: "A winter's kiss kept in your pocket.",
+    subtitle: 'The Bodilicious pH Lip Balm — Watermelon, Red Apple & Strawberry. Complete Bundle (All 3) for ₹999.',
+    ctaText: 'Shop Lip Balm',
+    ctaLink: '/product/BD-PH-LIP',
+    overlayDesktop: '',
+  },
+  {
     id: 's1',
     imageUrl: '/assets/hero_carousel_1.webp',
     mobileImage: '/assets/hero_mobile_1.webp',
@@ -80,21 +94,6 @@ const FALLBACK_SLIDES = [
     ctaSecondaryText: 'Learn More',
     ctaSecondaryLink: '/brand-story',
     overlayDesktop: 'from-[#2d4a2e]/90 via-[#2d4a2e]/50',
-  },
-  {
-    id: 's6',
-    imageUrl: '/assets/hero_carousel_6.webp',
-    mobileImage: '/assets/hero_mobile_6.webp',
-    imageAlt: 'Bodilicious brightening skincare products for radiant, glowing skin',
-    eyebrow: 'Vitamin C • Peptides • Bakuchiol • Squalane',
-    title: 'Glow With',
-    highlight: 'Unstoppable Radiance',
-    subtitle: 'Unlock your skin\'s natural luminosity with our potent brightening complexes. Designed to fade dark spots, even tone, and give you that coveted lit-from-within glow.',
-    ctaText: 'Shop Best Sellers',
-    ctaLink: '/shop?category=skin',
-    ctaSecondaryText: 'Shop Collection',
-    ctaSecondaryLink: '/shop',
-    overlayDesktop: 'from-[#4a362d]/90 via-[#4a362d]/50',
   },
 ];
 
@@ -318,7 +317,23 @@ export default function HeroCarousel({ slides: propSlides, isEditing, onSlidesCh
               containerClassName="absolute inset-0"
             />
           ) : visited.has(idx) ? (
-            <picture className="absolute inset-0 w-full h-full">
+            <picture
+              className={`absolute inset-0 w-full h-full ${s.imageOnly && s.ctaLink ? 'cursor-pointer' : ''}`}
+              onClick={s.imageOnly && s.ctaLink ? () => handleCta(s.ctaLink) : undefined}
+              role={s.imageOnly && s.ctaLink ? 'link' : undefined}
+              tabIndex={s.imageOnly && s.ctaLink && idx === current ? 0 : undefined}
+              aria-label={s.imageOnly && s.ctaLink ? (s.imageAlt || s.title || 'View featured collection') : undefined}
+              onKeyDown={
+                s.imageOnly && s.ctaLink
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleCta(s.ctaLink);
+                      }
+                    }
+                  : undefined
+              }
+            >
               {/* Portrait mobile crop — both a smaller download and better art
                   direction than letting the wide desktop image be cropped by
                   object-cover. Only emitted when the slide actually defines
@@ -339,82 +354,88 @@ export default function HeroCarousel({ slides: propSlides, isEditing, onSlidesCh
           ) : null}
 
 
-          <div className="absolute inset-x-0 top-0 h-[140px] bg-gradient-to-b from-black/60 via-black/20 to-transparent pointer-events-none" />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent md:hidden pointer-events-none" />
-          <div className={`absolute inset-0 hidden md:block bg-gradient-to-r ${s.overlayDesktop || 'from-[#1a3320]/90 via-[#1a3320]/50'} to-transparent pointer-events-none`} />
+          <div className={`absolute inset-x-0 top-0 h-[140px] bg-gradient-to-b ${s.imageOnly ? 'from-black/35 via-black/10' : 'from-black/60 via-black/20'} to-transparent pointer-events-none`} />
+          {!s.imageOnly && (
+            <>
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent md:hidden pointer-events-none" />
+              <div className={`absolute inset-0 hidden md:block bg-gradient-to-r ${s.overlayDesktop || 'from-[#1a3320]/90 via-[#1a3320]/50'} to-transparent pointer-events-none`} />
+            </>
+          )}
         </div>
       ))}
 
-      <div className="relative w-full flex flex-col justify-end md:justify-center pointer-events-none" style={{ zIndex: 10, minHeight: 'inherit' }}>
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 w-full pb-24 pt-24 md:pt-32 md:pb-28">
-          <AnimatePresence mode="wait" initial={false}>
-            <m.div
-              key={slide._id || slide.id || current}
-              variants={isEditing ? undefined : textContainer}
-              initial={isEditing ? false : "hidden"}
-              animate={isEditing ? undefined : "visible"}
-              exit={isEditing ? undefined : "exit"}
-              className="max-w-xs sm:max-w-sm md:max-w-2xl pointer-events-auto"
-            >
-              <EditableBlock
-                isEditing={!!isEditing}
-                value={slide.eyebrow || 'New Slide Eyebrow'}
-                onChange={(v) => handleTextChange('eyebrow', v)}
-                tagName="p"
-                className="text-white/90 font-sans font-semibold text-[10px] sm:text-xs md:text-sm tracking-[0.3em] uppercase mb-4 md:mb-6 block"
-              />
-
-              {/* h2, not h1: HomePage already renders the page's single <h1>. */}
-              <h2 className="font-serif text-white text-4xl sm:text-5xl md:text-6xl lg:text-7xl xl:text-[5.5rem] leading-[1.1] mb-4 md:mb-6 flex flex-col">
+      {(!slide.imageOnly || isEditing) && (
+        <div className="relative w-full flex flex-col justify-end md:justify-center pointer-events-none" style={{ zIndex: 10, minHeight: 'inherit' }}>
+          <div className="max-w-7xl mx-auto px-5 sm:px-8 w-full pb-24 pt-24 md:pt-32 md:pb-28">
+            <AnimatePresence mode="wait" initial={false}>
+              <m.div
+                key={slide._id || slide.id || current}
+                variants={isEditing ? undefined : textContainer}
+                initial={isEditing ? false : "hidden"}
+                animate={isEditing ? undefined : "visible"}
+                exit={isEditing ? undefined : "exit"}
+                className="max-w-xs sm:max-w-sm md:max-w-2xl pointer-events-auto"
+              >
                 <EditableBlock
                   isEditing={!!isEditing}
-                  value={slide.title || 'New Title'}
-                  onChange={(v) => handleTextChange('title', v)}
-                  tagName="span"
+                  value={slide.eyebrow || 'New Slide Eyebrow'}
+                  onChange={(v) => handleTextChange('eyebrow', v)}
+                  tagName="p"
+                  className="text-white/90 font-sans font-semibold text-[10px] sm:text-xs md:text-sm tracking-[0.3em] uppercase mb-4 md:mb-6 block"
                 />
+
+                {/* h2, not h1: HomePage already renders the page's single <h1>. */}
+                <h2 className="font-serif text-white text-4xl sm:text-5xl md:text-6xl lg:text-7xl xl:text-[5.5rem] leading-[1.1] mb-4 md:mb-6 flex flex-col">
+                  <EditableBlock
+                    isEditing={!!isEditing}
+                    value={slide.title || 'New Title'}
+                    onChange={(v) => handleTextChange('title', v)}
+                    tagName="span"
+                  />
+                  <EditableBlock
+                    isEditing={!!isEditing}
+                    value={slide.highlight || 'Highlight Text'}
+                    onChange={(v) => handleTextChange('highlight', v)}
+                    tagName="em"
+                    className="not-italic text-[#e87070] md:text-[#f08080]"
+                  />
+                </h2>
+
                 <EditableBlock
                   isEditing={!!isEditing}
-                  value={slide.highlight || 'Highlight Text'}
-                  onChange={(v) => handleTextChange('highlight', v)}
-                  tagName="em"
-                  className="not-italic text-[#e87070] md:text-[#f08080]"
+                  value={slide.subtitle || slide.body || 'Slide body text...'}
+                  onChange={(v) => handleTextChange('subtitle', v)}
+                  tagName="p"
+                  multiline
+                  className="text-white/85 font-sans text-sm sm:text-base md:text-lg lg:text-xl leading-relaxed mb-8 md:mb-10 max-w-sm sm:max-w-md md:max-w-2xl block"
                 />
-              </h2>
 
-              <EditableBlock
-                isEditing={!!isEditing}
-                value={slide.subtitle || slide.body || 'Slide body text...'}
-                onChange={(v) => handleTextChange('subtitle', v)}
-                tagName="p"
-                multiline
-                className="text-white/85 font-sans text-sm sm:text-base md:text-lg lg:text-xl leading-relaxed mb-8 md:mb-10 max-w-sm sm:max-w-md md:max-w-2xl block"
-              />
-
-              <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-                <button onClick={() => handleCta(slide.ctaLink)} className="group relative flex items-center justify-center gap-2 bg-white text-dark-red px-7 py-3.5 md:px-9 md:py-4 font-sans text-[11px] md:text-xs tracking-[0.18em] uppercase overflow-hidden w-full sm:w-auto transition-all duration-300 hover:shadow-[0_0_0_2px_white]">
-                  <span className="relative z-10 flex items-center gap-2">
-                    <EditableBlock
-                      isEditing={!!isEditing} value={slide.ctaText || slide.cta?.label || 'Shop Now'}
-                      onChange={(v) => handleTextChange('ctaText', v)} tagName="span"
-                    />
-                    <ArrowRight size={13} className="transition-transform duration-300 group-hover:translate-x-1" />
-                  </span>
-                </button>
-                {(slide.ctaSecondaryText || slide.ctaSecondary?.label) && (
-                  <button onClick={() => handleCta(slide.ctaSecondaryLink || slide.ctaSecondary?.href || '/shop')} className="group relative flex items-center justify-center gap-2 bg-transparent text-white border border-white/30 hover:border-white/80 hover:bg-white/10 px-7 py-3.5 md:px-9 md:py-4 font-sans text-[11px] md:text-xs tracking-[0.18em] uppercase overflow-hidden w-full sm:w-auto transition-all duration-300">
+                <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
+                  <button onClick={() => handleCta(slide.ctaLink)} className="group relative flex items-center justify-center gap-2 bg-white text-dark-red px-7 py-3.5 md:px-9 md:py-4 font-sans text-[11px] md:text-xs tracking-[0.18em] uppercase overflow-hidden w-full sm:w-auto transition-all duration-300 hover:shadow-[0_0_0_2px_white]">
                     <span className="relative z-10 flex items-center gap-2">
                       <EditableBlock
-                        isEditing={!!isEditing} value={slide.ctaSecondaryText || slide.ctaSecondary?.label}
-                        onChange={(v) => handleTextChange('ctaSecondaryText', v)} tagName="span"
+                        isEditing={!!isEditing} value={slide.ctaText || slide.cta?.label || 'Shop Now'}
+                        onChange={(v) => handleTextChange('ctaText', v)} tagName="span"
                       />
+                      <ArrowRight size={13} className="transition-transform duration-300 group-hover:translate-x-1" />
                     </span>
                   </button>
-                )}
-              </div>
-            </m.div>
-          </AnimatePresence>
+                  {(slide.ctaSecondaryText || slide.ctaSecondary?.label) && (
+                    <button onClick={() => handleCta(slide.ctaSecondaryLink || slide.ctaSecondary?.href || '/shop')} className="group relative flex items-center justify-center gap-2 bg-transparent text-white border border-white/30 hover:border-white/80 hover:bg-white/10 px-7 py-3.5 md:px-9 md:py-4 font-sans text-[11px] md:text-xs tracking-[0.18em] uppercase overflow-hidden w-full sm:w-auto transition-all duration-300">
+                      <span className="relative z-10 flex items-center gap-2">
+                        <EditableBlock
+                          isEditing={!!isEditing} value={slide.ctaSecondaryText || slide.ctaSecondary?.label}
+                          onChange={(v) => handleTextChange('ctaSecondaryText', v)} tagName="span"
+                        />
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </m.div>
+            </AnimatePresence>
+          </div>
         </div>
-      </div>
+      )}
 
       {!isEditing && (['prev', 'next'] as const).map((dir) => (
         <button

@@ -6,6 +6,20 @@ dotenv.config({ path: "../.env" });
 
 const heroSlides = [
   {
+    imageUrl: '/assets/hero_carousel_christmas.webp',
+    mobileImage: '/assets/hero_mobile_christmas.webp',
+    imageAlt: 'Bodilicious Christmas Fruit Lip Balm Collection — Watermelon, Red Apple, and Strawberry pH Lip Balms',
+    imageOnly: true,
+    eyebrow: 'Christmas Fruit Lip Balm Collection',
+    title: 'Sweet as the frost.',
+    highlight: "A winter's kiss kept in your pocket.",
+    subtitle: 'The Bodilicious pH Lip Balm — Watermelon, Red Apple & Strawberry. Complete Bundle (All 3) for ₹999.',
+    ctaText: 'Shop Lip Balm',
+    ctaLink: '/product/BD-PH-LIP',
+    overlayDesktop: '',
+    order: 0,
+  },
+  {
     imageUrl: '/assets/hero_carousel_1.webp',
     mobileImage: '/assets/hero_mobile_1.webp',
     eyebrow: 'Dermatologically Tested • Science-Backed • Skin-Safe',
@@ -17,7 +31,7 @@ const heroSlides = [
     ctaSecondaryText: 'Shop Collection',
     ctaSecondaryLink: '/shop',
     overlayDesktop: 'from-dark-red/90 via-dark-red/60',
-    order: 0,
+    order: 1,
   },
   {
     imageUrl: '/assets/hero_carousel_2.webp',
@@ -31,7 +45,7 @@ const heroSlides = [
     ctaSecondaryText: 'Shop Collection',
     ctaSecondaryLink: '/shop',
     overlayDesktop: 'from-[#3d1a0a]/90 via-[#3d1a0a]/55',
-    order: 1,
+    order: 2,
   },
   {
     imageUrl: '/assets/hero_carousel_3.webp',
@@ -45,7 +59,7 @@ const heroSlides = [
     ctaSecondaryText: 'Shop Collection',
     ctaSecondaryLink: '/shop',
     overlayDesktop: 'from-[#5c2a00]/90 via-[#5c2a00]/50',
-    order: 2,
+    order: 3,
   },
   {
     imageUrl: '/assets/hero_carousel_4.webp',
@@ -59,7 +73,7 @@ const heroSlides = [
     ctaSecondaryText: 'Shop All',
     ctaSecondaryLink: '/shop',
     overlayDesktop: 'from-[#1a3320]/90 via-[#1a3320]/50',
-    order: 3,
+    order: 4,
   },
   {
     imageUrl: '/assets/hero_carousel_5.webp',
@@ -73,20 +87,6 @@ const heroSlides = [
     ctaSecondaryText: 'Learn More',
     ctaSecondaryLink: '/brand-story',
     overlayDesktop: 'from-[#2d4a2e]/90 via-[#2d4a2e]/50',
-    order: 4,
-  },
-  {
-    imageUrl: '/assets/hero_carousel_6.webp',
-    mobileImage: '/assets/hero_mobile_6.webp',
-    eyebrow: 'Vitamin C • Peptides • Bakuchiol • Squalane',
-    title: 'Glow With',
-    highlight: 'Unstoppable Radiance',
-    subtitle: 'Unlock your skin\'s natural luminosity with our potent brightening complexes. Designed to fade dark spots, even tone, and give you that coveted lit-from-within glow.',
-    ctaText: 'Shop Best Sellers',
-    ctaLink: '/shop?category=skin',
-    ctaSecondaryText: 'Shop Collection',
-    ctaSecondaryLink: '/shop',
-    overlayDesktop: 'from-[#4a362d]/90 via-[#4a362d]/50',
     order: 5,
   }
 ];
